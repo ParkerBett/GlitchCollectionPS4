@@ -560,6 +560,18 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    SDL_RendererInfo renderer_info;
+    memset(&renderer_info, 0, sizeof(renderer_info));
+    if (SDL_GetRendererInfo(app.renderer, &renderer_info) == 0) {
+        printf("[RENDERER] %s flags=0x%08x max_texture=%dx%d\n",
+               renderer_info.name ? renderer_info.name : "unknown",
+               renderer_info.flags,
+               renderer_info.max_texture_width,
+               renderer_info.max_texture_height);
+    } else {
+        printf("[RENDERER] SDL_GetRendererInfo failed: %s\n", SDL_GetError());
+    }
+
     if (!ui_init(&app.ui, app.renderer)) {
         printf("UI init failed (continuing without full UI)\n");
         /* continue; ui functions guard against missing font */
