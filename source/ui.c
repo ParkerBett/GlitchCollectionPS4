@@ -193,13 +193,31 @@ SDL_Texture *ui_load_texture(SDL_Renderer *renderer, const char *path) {
 static void draw_glyph(SDL_Renderer *r, char c, int x, int y, int scale, SDL_Color color) {
     const char *rows = glyph_5x7(c);
     SDL_SetRenderDrawColor(r, color.r, color.g, color.b, color.a);
+
+    /*
+     * Merge adjacent lit pixels on each font row into one rectangle.
+     * The old implementation submitted up to 35 SDL draw calls per glyph,
+     * which was particularly expensive on the PS4 renderer.
+     */
     for (int ry = 0; ry < 7; ry++) {
         unsigned char bits = (unsigned char)rows[ry];
-        for (int rx = 0; rx < 5; rx++) {
-            if (bits & (1 << (4 - rx))) {
-                SDL_Rect px = { x + rx * scale, y + ry * scale, scale, scale };
-                SDL_RenderFillRect(r, &px);
+        int rx = 0;
+        while (rx < 5) {
+            if (!(bits & (1 << (4 - rx)))) {
+                rx++;
+                continue;
             }
+
+            int run_start = rx;
+            while (rx < 5 && (bits & (1 << (4 - rx)))) rx++;
+
+            SDL_Rect px = {
+                x + run_start * scale,
+                y + ry * scale,
+                (rx - run_start) * scale,
+                scale
+            };
+            SDL_RenderFillRect(r, &px);
         }
     }
 }
