@@ -71,7 +71,27 @@ static int open_codec_context(AVFormatContext *fmt, enum AVMediaType type, int *
     int ret = avcodec_parameters_to_context(ctx, st->codecpar);
     if (ret < 0) { avcodec_free_context(&ctx); return ret; }
 
-    ctx->thread_count = 0; /* auto */
+    /*
+     * PS4 has a much tighter memory budget than a desktop.  FFmpeg's
+     * automatic thread count can make dav1d retain too many reference and
+     * output frames, causing an allocation failure after only a few frames.
+     * Keep the decoder pool deliberately small instead of using every CPU
+     * reported by the platform.
+     */
+    ctx->thread_count = 2;
+    ctx->thread_type = FF_THREAD_FRAME;
+
+    /*
+     * The bundled dav1d wrapper exposes these options.  Explicit values keep
+     * its internal worker pool bounded; disabling film grain also avoids a
+     * costly per-pixel post-process on the PS4.
+     */
+    if (ctx->codec_id == AV_CODEC_ID_AV1 && ctx->priv_data) {
+        av_opt_set_int(ctx->priv_data, "framethreads", 2, 0);
+        av_opt_set_int(ctx->priv_data, "tilethreads", 1, 0);
+        av_opt_set_int(ctx->priv_data, "filmgrain", 0, 0);
+    }
+
     ret = avcodec_open2(ctx, dec, NULL);
     if (ret < 0) { avcodec_free_context(&ctx); return ret; }
 
