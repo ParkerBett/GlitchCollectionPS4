@@ -1,0 +1,21 @@
+[binaries]
+c = 'C:/Clang+LLVM/bin/clang.exe'
+ar = 'C:/Clang+LLVM/bin/llvm-ar.exe'
+nm = 'C:/Clang+LLVM/bin/llvm-nm.exe'
+strip = 'C:/Clang+LLVM/bin/llvm-strip.exe'
+nasm = 'C:/msys64/ucrt64/bin/nasm.exe'
+pkgconfig = 'false'
+
+[properties]
+needs_exe_wrapper = true
+skip_static_install = true
+
+[host_machine]
+system = 'freebsd'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
+
+[built-in options]
+c_args = ['--target=x86_64-pc-freebsd12-elf', '-fPIC', '-O2', '-Wno-unused-command-line-argument', '-isysroot', 'C:/OpenOrbis/PS4Toolchain', '-isystem', 'C:/OpenOrbis/PS4Toolchain/include']
+c_link_args = ['--target=x86_64-pc-freebsd12-elf', '-isysroot', 'C:/OpenOrbis/PS4Toolchain', '-L', 'C:/OpenOrbis/PS4Toolchain/lib']
