@@ -548,6 +548,7 @@ int main(int argc, char *argv[]) {
 #ifdef __PS4__
     if (!gfx_init(SCREEN_W, SCREEN_H)) {
         printf("[GFX] Piglet renderer initialization failed. Check the console log and install the matching runtime modules.\n");
+        gfx_shutdown();
         SDL_DestroyWindow(app.window);
         SDL_Quit();
         return 1;
