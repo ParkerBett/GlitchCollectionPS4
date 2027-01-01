@@ -640,7 +640,7 @@ int main(int argc, char *argv[]) {
 
     if (app.renderer) SDL_DestroyRenderer(app.renderer);
     gfx_shutdown();
-    SDL_DestroyWindow(app.window);
+    if (app.window) SDL_DestroyWindow(app.window);
     SDL_Quit();
     return 0;
 }
