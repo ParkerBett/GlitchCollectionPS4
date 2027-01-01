@@ -538,10 +538,37 @@ static void render(App *app) {
     gfx_present(app->renderer);
 }
 
+#ifdef __PS4__
+/*
+ * These system libraries are imported by SDL but are not loaded for us in the
+ * "gde" application category. Calling into one first crashes the app with
+ * PRX_NOT_RESOLVED_FUNCTION, so load them before SDL_Init.
+ */
+static bool load_system_modules(void) {
+    static const struct { uint32_t id; const char *name; } modules[] = {
+        { ORBIS_SYSMODULE_INTERNAL_USER_SERVICE, "libSceUserService" },
+        { ORBIS_SYSMODULE_INTERNAL_AUDIOOUT,     "libSceAudioOut" },
+        { ORBIS_SYSMODULE_INTERNAL_PAD,          "libScePad" },
+        { ORBIS_SYSMODULE_INTERNAL_VIDEO_OUT,    "libSceVideoOut" },
+        { ORBIS_SYSMODULE_INTERNAL_NET,          "libSceNet" },
+    };
+    bool ok = true;
+    for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); ++i) {
+        const uint32_t result = sceSysmoduleLoadModuleInternal(modules[i].id);
+        printf("[SYS] Load %s: 0x%08x\n", modules[i].name, (unsigned int)result);
+        if (result != 0) ok = false;
+    }
+    return ok;
+}
+#endif
+
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
 #ifdef __PS4__
+    /* Keep the last log lines if the app crashes. */
+    setvbuf(stdout, NULL, _IONBF, 0);
+
     /* Keep musl's anonymous mmap heap out of the small flexible-memory pool
        that Piglet needs for its textures and render targets. */
     if (!ps4_heap_init()) {
@@ -553,6 +580,11 @@ int main(int argc, char *argv[]) {
     ps4_heap_get_stats(&heap_size, &heap_used, &heap_peak, &heap_kind);
     printf("[MEM] Dedicated heap: %zu MiB (%s).\n", heap_size >> 20,
            heap_kind == 1 ? "system flexible memory" : "direct memory");
+
+    if (!load_system_modules()) {
+        printf("[SYS] A required system module could not be loaded.\n");
+        return 1;
+    }
 #endif
 
     /*
