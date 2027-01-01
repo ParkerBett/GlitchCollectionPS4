@@ -1,0 +1,56 @@
+# PS4 GPU renderer migration
+
+## Goal
+
+Replace the PS4 SDL software-renderer path with a native Piglet OpenGL ES 2.0 renderer while keeping SDL for application events, controller input, audio, and timing. Keep the existing SDL renderer for non-PS4 builds.
+
+This is a renderer migration, not an SDL renderer-flag change. The OpenOrbis SDL2 build currently used by this project does not expose an accelerated renderer.
+
+## Reference implementation
+
+The PS4 Ship of Harkinian port uses this split:
+
+- SDL2 is built with the dummy video driver and remains responsible for events, timing, and controller APIs.
+- Piglet provides EGL 1.4 and OpenGL ES 2.0.
+- The app owns EGL display, surface, and context creation outside SDL.
+- Rendering uses GLES 2.0-compatible GLSL ES 1.00 shaders.
+
+Reference: https://github.com/alechurri/shipofharkinian-ps4/blob/main/docs/TECHNICAL.md
+
+OpenOrbis also includes a Piglet sample:
+https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/tree/master/samples/piglet/piglet
+
+## Runtime requirements
+
+The console needs a matching pair of Sony runtime modules:
+
+- `libScePigletv2VSH.sprx`
+- `libSceShaccVSH.sprx`
+
+These are not redistributable project dependencies. Do not add copies of these Sony binaries to this repository or its packages. The renderer should load the pair from the console's system module directory and report a clear startup error if either module is unavailable.
+
+The modules must match. A mismatched pair can prevent shader compilation or graphics initialization.
+
+## Integration plan
+
+1. Add a PS4-only Piglet/EGL bootstrap. Load the two modules, configure Piglet, create an EGL window surface and GLES2 context, and log the GL vendor/renderer/version.
+2. Keep SDL's existing renderer path for PC builds. On PS4, SDL must not be relied on for drawing.
+3. Add a small renderer abstraction for rectangles, text glyphs, images, and video frames. Use GLES2 shaders compatible with GLSL ES 1.00. Avoid VAOs, GLES3-only calls, and unsupported framebuffer operations.
+4. Upload decoded image surfaces to GL textures. Upload video frames to a persistent GL texture rather than creating SDL streaming textures.
+5. Route menu and player drawing through the renderer abstraction and swap the Piglet EGL surface once per frame.
+6. Preserve the existing input and audio paths initially. Audio scheduling and decoder throughput remain separate follow-up work.
+
+## Memory and performance cautions
+
+Piglet configuration consumes PS4 graphics memory and must be sized for this application's FFmpeg/dav1d memory requirements. Do not blindly copy the largest configuration from another game. Try bounded configurations and log each failed initialization stage. A 1920x1080 RGBA video frame is approximately 8 MiB before any extra render targets or copies.
+
+Use swap interval 0 initially. Piglet ports have reported problematic or excessive blocking with interval 1 on some firmware/configuration combinations. Frame pacing can be added separately once rendering is stable.
+
+## Acceptance checks
+
+- Startup log identifies Piglet as the GL renderer and reports an OpenGL ES 2.0 context.
+- No SDL software-renderer fallback is used on PS4.
+- Both menus, artwork, and the video frame render correctly.
+- Controller navigation and exit remain functional.
+- PC builds continue using the existing SDL renderer.
+- No Sony runtime modules are bundled or redistributed.
