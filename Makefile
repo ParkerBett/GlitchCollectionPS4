@@ -27,7 +27,7 @@ LDIRS       := -L$(TOOLCHAIN)/lib -L$(PROJDIR)/library/lib -L$(PACBREW_LIBS)
 # FFmpeg (static) + SDL2. Order matters for static linking.
 # FFmpeg port was built with zlib/bzip2 enabled.
 LIBS        := -lc -lkernel -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule \
-               -lSceIme -lScePigletv2VSH \
+               -lSceIme -lScePigletv2VSH -lScePrecompiledShaders \
                -lSDL2_image -lSDL2 \
                -lavformat -lavcodec -lavutil -lswscale -lswresample \
                -ldav1d -lz -lbz2 -lSceNet -lm -lpthread
