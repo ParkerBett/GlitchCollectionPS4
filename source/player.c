@@ -14,6 +14,32 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <pthread.h>
+
+/*
+ * PS4 SDL 2.0.9 bug: SDL_CondWait loses track of the mutex owner, after which
+ * SDL never unlocks it and playback hangs. Use pthreads for locking instead.
+ */
+static pthread_mutex_t *lock_create(void) {
+    pthread_mutex_t *m = malloc(sizeof(*m));
+    if (m && pthread_mutex_init(m, NULL) != 0) { free(m); m = NULL; }
+    return m;
+}
+static pthread_cond_t *cond_create(void) {
+    pthread_cond_t *c = malloc(sizeof(*c));
+    if (c && pthread_cond_init(c, NULL) != 0) { free(c); c = NULL; }
+    return c;
+}
+#define SDL_mutex            pthread_mutex_t
+#define SDL_cond             pthread_cond_t
+#define SDL_CreateMutex()    lock_create()
+#define SDL_CreateCond()     cond_create()
+#define SDL_LockMutex(m)     pthread_mutex_lock(m)
+#define SDL_UnlockMutex(m)   pthread_mutex_unlock(m)
+#define SDL_CondWait(c, m)   pthread_cond_wait(c, m)
+#define SDL_CondBroadcast(c) pthread_cond_broadcast(c)
+#define SDL_DestroyMutex(m)  do { pthread_mutex_destroy(m); free(m); } while (0)
+#define SDL_DestroyCond(c)   do { pthread_cond_destroy(c); free(c); } while (0)
 
 /*
  * FFmpeg player.
