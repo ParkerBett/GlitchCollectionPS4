@@ -14,7 +14,7 @@
 static EGLDisplay s_display = EGL_NO_DISPLAY;
 static EGLSurface s_surface = EGL_NO_SURFACE;
 static EGLContext s_context = EGL_NO_CONTEXT;
-static GLuint s_program;
+static GLuint s_program, s_vbo;
 static GLint s_position, s_texcoord, s_resolution, s_color, s_textured, s_sampler;
 static int s_width, s_height;
 
@@ -100,7 +100,8 @@ static bool create_program(void) {
     s_color = glGetUniformLocation(s_program, "u_color");
     s_textured = glGetUniformLocation(s_program, "u_textured");
     s_sampler = glGetUniformLocation(s_program, "u_texture");
-    return true;
+    glGenBuffers(1, &s_vbo);
+    return s_vbo != 0;
 }
 
 bool gfx_init(int width, int height) {
@@ -183,6 +184,7 @@ bool gfx_init(int width, int height) {
 bool gfx_is_hardware(void) { return true; }
 
 void gfx_shutdown(void) {
+    if (s_vbo) { glDeleteBuffers(1, &s_vbo); s_vbo = 0; }
     if (s_program) { glDeleteProgram(s_program); s_program = 0; }
     if (s_display != EGL_NO_DISPLAY) {
         eglMakeCurrent(s_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -207,13 +209,16 @@ static void draw_quad(float x, float y, float w, float h, GLuint tex, SDL_Color 
     glUniform1i(s_sampler, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
+    glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
     glEnableVertexAttribArray((GLuint)s_position);
     glEnableVertexAttribArray((GLuint)s_texcoord);
-    glVertexAttribPointer((GLuint)s_position, 2, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), verts);
-    glVertexAttribPointer((GLuint)s_texcoord, 2, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), verts+2);
+    glVertexAttribPointer((GLuint)s_position, 2, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), (const void*)0);
+    glVertexAttribPointer((GLuint)s_texcoord, 2, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), (const void*)(2*sizeof(GLfloat)));
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisableVertexAttribArray((GLuint)s_position);
     glDisableVertexAttribArray((GLuint)s_texcoord);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 #else
 bool gfx_init(int width, int height) { (void)width; (void)height; return true; }
