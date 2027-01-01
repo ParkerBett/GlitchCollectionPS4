@@ -36,34 +36,48 @@ static int load_module(const char *path) {
 
 static bool load_piglet_modules(void) {
     const char *sandbox = sceKernelGetFsSandboxRandomWord();
-    char system_dir[256];
-    snprintf(system_dir, sizeof(system_dir), "/%s/common/lib", sandbox ? sandbox : "system");
-
-    /* Load the platform services Piglet depends on before its runtime modules. */
-    static const char *system_modules[] = {
-        "libSceSysCore", "libSceMbus", "libSceIpmi", "libSceSystemService",
-        "libSceUserService", "libSceAudioOut", "libScePad"
-    };
-    for (unsigned i = 0; i < sizeof(system_modules) / sizeof(system_modules[0]); ++i) {
-        char path[320];
-        snprintf(path, sizeof(path), "%s/%s.sprx", system_dir, system_modules[i]);
-        load_module(path);
+    char sandbox_dir[256] = {0};
+    if (sandbox && sandbox[0]) {
+        snprintf(sandbox_dir, sizeof(sandbox_dir), "/%s/common/lib", sandbox);
     }
 
-    const char *dirs[] = { "/data/self/system/common/lib", system_dir };
+    /*
+     * OpenOrbis's Piglet sample loads the precompiled shader table, not
+     * libSceShaccVSH. Try the app package first, then the console's common
+     * module locations. Do not use access()/stat() here: attempt the module
+     * load directly and report the kernel's result instead.
+     */
+    const char *dirs[] = {
+        "/app0/sce_module",
+        sandbox_dir,
+        "/data/self/system/common/lib"
+    };
+
     for (unsigned i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
-        char piglet[320], compiler[320];
+        if (!dirs[i][0]) continue;
+
+        char piglet[320], shaders[320];
         snprintf(piglet, sizeof(piglet), "%s/libScePigletv2VSH.sprx", dirs[i]);
-        snprintf(compiler, sizeof(compiler), "%s/libSceShaccVSH.sprx", dirs[i]);
-        if (access(piglet, F_OK) != 0 || access(compiler, F_OK) != 0) continue;
+        snprintf(shaders, sizeof(shaders), "%s/libScePrecompiledShaders.sprx", dirs[i]);
+
+        printf("[GFX] Trying Piglet modules in %s\\n", dirs[i]);
         int p = load_module(piglet);
         if (p < 0) continue;
-        int s = load_module(compiler);
-        if (s >= 0) return true;
-        printf("[GFX] Shader compiler unavailable beside Piglet module.\n");
+
+        int s = load_module(shaders);
+        if (s >= 0) {
+            printf("[GFX] Piglet runtime modules loaded.\\n");
+            return true;
+        }
+
+        printf("[GFX] Precompiled shader module unavailable; unloading Piglet.\\n");
+        int stop_result = 0;
+        sceKernelStopUnloadModule(p, 0, NULL, 0, NULL, &stop_result);
     }
 
-    printf("[GFX] Piglet runtime modules not found. Install the matching libScePigletv2VSH.sprx and libSceShaccVSH.sprx pair under /data/self/system/common/lib.\n");
+    printf("[GFX] Piglet runtime modules unavailable. Install matching\\n"
+           "libScePigletv2VSH.sprx and libScePrecompiledShaders.sprx files\\n"
+           "in app0/sce_module or a supported console module directory.\\n");
     return false;
 }
 
