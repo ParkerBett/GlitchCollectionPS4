@@ -437,8 +437,6 @@ static void format_time(double seconds, char *out, size_t out_size) {
 }
 
 static void render_playing(App *app) {
-    gfx_begin_frame(app->renderer, COL_BLACK);
-
     const Show *s = &SHOWS[app->show_index];
 
     /* Video area */
@@ -507,7 +505,7 @@ static void render_playing(App *app) {
 }
 
 static void render(App *app) {
-    gfx_begin_frame(app->renderer, COL_BG);
+    gfx_begin_frame(app->renderer, app->state == STATE_PLAYING ? COL_BLACK : COL_BG);
 
     switch (app->state) {
         case STATE_SHOWS:    render_shows(app); break;
@@ -576,7 +574,7 @@ int main(int argc, char *argv[]) {
                renderer_info.flags,
                renderer_info.max_texture_width,
                renderer_info.max_texture_height);
-    } else {
+    } else if (app.renderer) {
         printf("[RENDERER] SDL_GetRendererInfo failed: %s\n", SDL_GetError());
     }
 
