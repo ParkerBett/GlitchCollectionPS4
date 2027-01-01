@@ -693,6 +693,10 @@ int main(int argc, char *argv[]) {
 
         if (app.state == STATE_PLAYING && app.player.active && !app.player.failed) {
             player_update(&app.player);
+            if (app.player.eof &&
+                SDL_GetTicks() - app.player.eof_ticks >= 5000) {
+                stop_episode(&app);
+            }
         }
 
         /* Ensure cover/thumbnail loaded for menu states (also handles back from player). */
