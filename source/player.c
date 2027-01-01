@@ -621,16 +621,27 @@ void player_seek_to(Player *p, double seconds) {
     if (!start_workers(s, seconds * 1000.0)) set_error(p, "Could not restart playback threads");
 }
 
+/* Only records the target: player_update seeks once the presses stop. */
 void player_seek(Player *p, double seconds_delta) {
-    player_seek_to(p, player_elapsed_seconds(p) + seconds_delta);
+    if (!p || !p->active) return;
+    double target = player_elapsed_seconds(p) + seconds_delta;
+    const double last = p->duration_ms / 1000.0 - 3.0; /* leave something to play */
+    if (last > 0 && target > last) target = last;
+    if (target < 0) target = 0;
+    p->seek_target = target;
+    p->seek_requested = SDL_GetTicks();
+    p->seek_pending = true;
+    p->eof = false;
 }
 
 double player_elapsed_seconds(const Player *p) {
     if (!p || !p->active) return 0.0;
+    if (p->seek_pending) return p->seek_target;
     struct PlayerImpl *s = p->impl;
     SDL_LockMutex(s->lock);
-    const double t = clock_ms(s);
+    double t = clock_ms(s);
     SDL_UnlockMutex(s->lock);
+    if (p->duration_ms > 0 && t > p->duration_ms) t = p->duration_ms;
     return t > 0.0 ? t / 1000.0 : 0.0;
 }
 
@@ -678,6 +689,12 @@ static void upload_frame(Player *p, struct PlayerImpl *s, const FrameSlot *slot)
 
 int player_update(Player *p) {
     if (!p || !p->active || p->failed) return 1;
+    if (p->seek_pending) {
+        if (SDL_GetTicks() - p->seek_requested < 300) return 0;
+        p->seek_pending = false;
+        player_seek_to(p, p->seek_target);
+        if (p->failed) return 1;
+    }
     struct PlayerImpl *s = p->impl;
     FrameSlot *due = NULL;
 
@@ -720,8 +737,11 @@ int player_update(Player *p) {
 
     SDL_LockMutex(s->lock);
     if (!p->paused) report_stats(s);
-    const bool finished = s->demux_eof && s->video_done && s->audio_done && !s->slot_count &&
-        (!s->audio_device || SDL_GetQueuedAudioSize(s->audio_device) == 0);
+    /* The second test covers an audio queue that never quite drains. */
+    const bool finished = s->demux_eof &&
+        ((s->video_done && s->audio_done && !s->slot_count &&
+          (!s->audio_device || SDL_GetQueuedAudioSize(s->audio_device) == 0)) ||
+         (p->duration_ms > 0 && clock_ms(s) > p->duration_ms + 1000.0));
     SDL_UnlockMutex(s->lock);
     if (finished) p->eof = true;
     return finished;

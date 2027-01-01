@@ -23,6 +23,11 @@ typedef struct Player {
     int src_h;
     double duration_ms;
 
+    /* Rapid skip presses are bundled into one seek. */
+    bool seek_pending;
+    double seek_target;   /* seconds */
+    Uint32 seek_requested;
+
     /* Debug, shown on the loading screen. */
     int decoded_video_frames;
     int decoded_audio_frames;
