@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "gfx.h"
 
 #include <SDL2/SDL_image.h>
 #include <libavformat/avformat.h>
@@ -172,7 +173,7 @@ done:
     return surf;
 }
 
-SDL_Texture *ui_load_texture(SDL_Renderer *renderer, const char *path) {
+GfxTexture *ui_load_texture(SDL_Renderer *renderer, const char *path) {
     SDL_Surface *surf = IMG_Load(path);
     if (!surf) {
         /* Fallback: some SDL2_image builds lack JPG/PNG support. */
@@ -182,7 +183,7 @@ SDL_Texture *ui_load_texture(SDL_Renderer *renderer, const char *path) {
             return NULL;
         }
     }
-    SDL_Texture *tex = SDL_CreateTextureFromSurface(renderer, surf);
+    GfxTexture *tex = gfx_texture_from_surface(renderer, surf);
     SDL_FreeSurface(surf);
     if (!tex) {
         printf("[UI] CreateTexture failed '%s': %s\n", path, SDL_GetError());
@@ -190,9 +191,8 @@ SDL_Texture *ui_load_texture(SDL_Renderer *renderer, const char *path) {
     return tex;
 }
 
-static void draw_glyph(SDL_Renderer *r, char c, int x, int y, int scale, SDL_Color color) {
+static void draw_glyph(UI *ui, char c, int x, int y, int scale, SDL_Color color) {
     const char *rows = glyph_5x7(c);
-    SDL_SetRenderDrawColor(r, color.r, color.g, color.b, color.a);
 
     /*
      * Merge adjacent lit pixels on each font row into one rectangle.
@@ -211,19 +211,13 @@ static void draw_glyph(SDL_Renderer *r, char c, int x, int y, int scale, SDL_Col
             int run_start = rx;
             while (rx < 5 && (bits & (1 << (4 - rx)))) rx++;
 
-            SDL_Rect px = {
-                x + run_start * scale,
-                y + ry * scale,
-                (rx - run_start) * scale,
-                scale
-            };
-            SDL_RenderFillRect(r, &px);
+            ui_draw_rect(ui, x + run_start * scale, y + ry * scale, (rx - run_start) * scale, scale, color);
         }
     }
 }
 
 void ui_draw_text(UI *ui, int scale, const char *text, int x, int y, SDL_Color color) {
-    if (!ui || !ui->renderer || !text || scale < 1) return;
+    if (!ui || !text || scale < 1) return;
     int cx = x;
     int cy = y;
     int advance = 6 * scale;
@@ -234,7 +228,7 @@ void ui_draw_text(UI *ui, int scale, const char *text, int x, int y, SDL_Color c
             cy += line_h;
             continue;
         }
-        draw_glyph(ui->renderer, (char)*p, cx, cy, scale, color);
+        draw_glyph(ui, (char)*p, cx, cy, scale, color);
         cx += advance;
     }
 }
@@ -294,20 +288,11 @@ void ui_draw_text_wrapped(UI *ui, int scale, const char *text, int x, int y, int
 }
 
 void ui_draw_rect(UI *ui, int x, int y, int w, int h, SDL_Color color) {
-    if (!ui || !ui->renderer) return;
-    SDL_SetRenderDrawBlendMode(ui->renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(ui->renderer, color.r, color.g, color.b, color.a);
-    SDL_Rect r = { x, y, w, h };
-    SDL_RenderFillRect(ui->renderer, &r);
+    if (!ui) return;
+    gfx_draw_rect(ui->renderer, x, y, w, h, color);
 }
 
 void ui_draw_rect_outline(UI *ui, int x, int y, int w, int h, int thickness, SDL_Color color) {
-    if (!ui || !ui->renderer) return;
-    SDL_SetRenderDrawBlendMode(ui->renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(ui->renderer, color.r, color.g, color.b, color.a);
-    for (int i = 0; i < thickness; i++) {
-        SDL_Rect r = { x + i, y + i, w - i * 2, h - i * 2 };
-        if (r.w <= 0 || r.h <= 0) break;
-        SDL_RenderDrawRect(ui->renderer, &r);
-    }
+    if (!ui) return;
+    gfx_draw_rect_outline(ui->renderer, x, y, w, h, thickness, color);
 }
