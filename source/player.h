@@ -11,6 +11,7 @@ typedef struct Player {
     bool active;
     bool paused;
     bool eof;
+    Uint32 eof_ticks; /* when the finished frame was reached */
     bool failed;
     char error[256];
 
