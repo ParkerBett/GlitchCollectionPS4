@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include "gfx.h"
 
+struct PlayerImpl; /* decoder, threads and queues: see player.c */
+
 typedef struct Player {
     bool active;
     bool paused;
@@ -12,45 +14,16 @@ typedef struct Player {
     bool failed;
     char error[256];
 
-    /* FFmpeg internals kept as opaque pointers in the header. */
-    void *fmt;      /* AVFormatContext* */
-    void *vdec;     /* AVCodecContext* */
-    void *adec;     /* AVCodecContext* */
-    void *vframe;   /* AVFrame* */
-    void *aframe;   /* AVFrame* */
-    void *packet;   /* AVPacket* */
-    void *sws;      /* SwsContext* */
-    void *swr;      /* SwrContext* */
-
-    int video_stream;
-    int audio_stream;
-    double video_time_base;
-    double audio_time_base;
-
-    GfxTexture *texture;
-    unsigned char *video_buf;
-    int video_buf_size;
+    struct PlayerImpl *impl;
     SDL_Renderer *renderer;
+
+    GfxTexture *texture; /* most recently uploaded frame */
+    bool has_frame;
     int src_w;
     int src_h;
-
-    /* Audio */
-    unsigned int audio_device;
-    int audio_sample_rate;
-    int audio_channels;
-    unsigned char *audio_buf;
-    int audio_buf_size;
-
-    /* Timing (ms) */
-    double start_ms;
-    double pause_started_ms;
-    double current_pts_ms;
     double duration_ms;
 
-    bool has_frame;
-    char path[512];
-
-    /* Debug */
+    /* Debug, shown on the loading screen. */
     int decoded_video_frames;
     int decoded_audio_frames;
     char video_debug[128];
@@ -61,7 +34,7 @@ void player_close(Player *p);
 void player_toggle_pause(Player *p);
 void player_seek(Player *p, double seconds_delta); /* relative seek */
 void player_seek_to(Player *p, double seconds);     /* absolute seek */
-int  player_update(Player *p); /* 1 = finished/should stop, 0 = keep going */
+int  player_update(Player *p); /* 1 = finished, 0 = keep going */
 void player_render(Player *p, SDL_Renderer *renderer, SDL_Rect dst);
 
 double player_elapsed_seconds(const Player *p);

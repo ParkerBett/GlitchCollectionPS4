@@ -34,7 +34,10 @@ static bool s_egl_initialized;
 static bool s_gl_ready;
 static GLuint s_program;
 static GLuint s_vbo;
-static GLuint s_solid_texture;
+#define MAX_COLOURS 32
+static GLuint s_colour_tex[MAX_COLOURS];
+static uint32_t s_colour_key[MAX_COLOURS];
+static int s_colour_count, s_colour_next;
 static GLint s_position;
 static GLint s_sampler;
 static GLint s_model;
@@ -85,7 +88,7 @@ static bool load_piglet_modules(void) {
 }
 
 static const OrbisShaderBlob *find_precompiled_shader(const char *name) {
-    if (!name || !scePrecompiledShaderEntries) return NULL;
+    if (!name) return NULL;
     for (const OrbisShaderBlob *entry = scePrecompiledShaderEntries;
          entry->ident != NULL; ++entry) {
         if (strcmp(entry->ident, name) == 0) return entry;
@@ -164,21 +167,48 @@ static bool create_program(void) {
         return false;
     }
 
+    /* The quad never changes: upload it once. */
+    static const GLfloat vertices[] = {
+        0,0, 0,0,
+        1,0, 1,0,
+        0,1, 0,1,
+        1,1, 1,1
+    };
     glGenBuffers(1, &s_vbo);
-    glGenTextures(1, &s_solid_texture);
-    if (!s_vbo || !s_solid_texture || glGetError() != GL_NO_ERROR) {
-        printf("[GFX] Failed to create renderer buffers/textures.\n");
+    if (!s_vbo) {
+        printf("[GFX] Failed to create the vertex buffer.\n");
         return false;
     }
-    glBindTexture(GL_TEXTURE_2D, s_solid_texture);
+    glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return glGetError() == GL_NO_ERROR;
+}
+
+static GLuint colour_texture(SDL_Color c) {
+    const uint32_t key = (uint32_t)c.r << 24 | (uint32_t)c.g << 16 | (uint32_t)c.b << 8 | c.a;
+    for (int i = 0; i < s_colour_count; i++)
+        if (s_colour_key[i] == key) return s_colour_tex[i];
+
+    int slot;
+    if (s_colour_count < MAX_COLOURS) {
+        slot = s_colour_count++;
+    } else {
+        slot = s_colour_next;
+        s_colour_next = (s_colour_next + 1) % MAX_COLOURS;
+        glDeleteTextures(1, &s_colour_tex[slot]);
+    }
+    const GLubyte pixel[4] = {c.r, c.g, c.b, c.a};
+    glGenTextures(1, &s_colour_tex[slot]);
+    glBindTexture(GL_TEXTURE_2D, s_colour_tex[slot]);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    const GLubyte white[4] = {255,255,255,255};
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
-    return glGetError() == GL_NO_ERROR;
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+    s_colour_key[slot] = key;
+    return s_colour_tex[slot];
 }
 
 bool gfx_init(int width, int height) {
@@ -281,9 +311,10 @@ void gfx_shutdown(void) {
     /* GL calls are only legal after a context was made current. */
     if (s_gl_ready) {
         if (s_vbo) glDeleteBuffers(1, &s_vbo);
-        if (s_solid_texture) glDeleteTextures(1, &s_solid_texture);
+        if (s_colour_count) glDeleteTextures(s_colour_count, s_colour_tex);
+        s_colour_count = s_colour_next = 0;
         if (s_program) glDeleteProgram(s_program);
-        s_vbo = s_solid_texture = s_program = 0;
+        s_vbo = s_program = 0;
     }
     if (s_egl_initialized) {
         eglMakeCurrent(s_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -300,12 +331,6 @@ void gfx_shutdown(void) {
 
 static void draw_quad(float x, float y, float w, float h, GLuint tex, SDL_Color color, bool textured) {
     if (!s_gl_ready || !s_program || w <= 0.0f || h <= 0.0f) return;
-    const GLfloat vertices[] = {
-        0,0, 0,0,
-        1,0, 1,0,
-        0,1, 0,1,
-        1,1, 1,1
-    };
     const GLfloat model[16] = {
         w,0,0,0, 0,h,0,0, 0,0,1,0, x,y,0,1
     };
@@ -319,12 +344,7 @@ static void draw_quad(float x, float y, float w, float h, GLuint tex, SDL_Color 
         1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
     };
 
-    if (!textured) {
-        const GLubyte pixel[4] = {color.r, color.g, color.b, color.a};
-        glBindTexture(GL_TEXTURE_2D, s_solid_texture);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
-        tex = s_solid_texture;
-    }
+    if (!textured) tex = colour_texture(color);
 
     glUseProgram(s_program);
     glUniformMatrix4fv(s_model, 1, GL_FALSE, model);
@@ -335,7 +355,6 @@ static void draw_quad(float x, float y, float w, float h, GLuint tex, SDL_Color 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
     glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
     glEnableVertexAttribArray((GLuint)s_position);
     glVertexAttribPointer((GLuint)s_position, 4, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), (const void *)0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

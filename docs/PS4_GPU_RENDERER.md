@@ -58,3 +58,14 @@ Use swap interval 0 initially. Piglet ports have reported problematic or excessi
 - Controller navigation and exit remain functional.
 - PC builds continue using the existing SDL renderer.
 - No Sony runtime modules are bundled or redistributed.
+
+## Video playback
+
+`source/player.c` runs demux, audio decode and video decode/convert on separate
+threads. Audio is the master clock, and late video frames are dropped. Only the
+main thread makes GL calls.
+
+The console log prints a `[PERF]` line every two seconds during playback: shown
+and decoded frame rates, dropped frames, time per frame for decode wait, colour
+conversion and upload, and queued audio. Use it to find the bottleneck before
+tuning `VIDEO_DECODE_THREADS`.

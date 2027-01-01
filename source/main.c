@@ -249,6 +249,24 @@ static void handle_input(App *app, SDL_Event *e) {
         return;
     }
 
+    if (e->type == SDL_CONTROLLERAXISMOTION) {
+        const int v = e->caxis.value;
+        if (v > -16000 && v < 16000) return;
+        if (e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+            if (app->state != STATE_PLAYING && nav_debounce(180)) { if (v < 0) nav_up(app); else nav_down(app); }
+        } else if (e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX && app->state == STATE_PLAYING) {
+            if (nav_debounce(180)) player_seek(&app->player, v < 0 ? -10.0 : 10.0);
+        }
+        return;
+    }
+
+    /* The controller events above already cover these devices. */
+    if ((e->type == SDL_JOYHATMOTION && SDL_GameControllerFromInstanceID(e->jhat.which)) ||
+        (e->type == SDL_JOYBUTTONDOWN && SDL_GameControllerFromInstanceID(e->jbutton.which)) ||
+        (e->type == SDL_JOYAXISMOTION && SDL_GameControllerFromInstanceID(e->jaxis.which))) {
+        return;
+    }
+
     /* Joystick fallback (reliable on PS4/OpenOrbis; samples use joystick events). */
     if (e->type == SDL_JOYHATMOTION) {
         Uint8 v = e->jhat.value;
@@ -633,13 +651,10 @@ int main(int argc, char *argv[]) {
         }
 
         /* Update player if active. */
-        if (app.state == STATE_PLAYING && app.player.active && !app.player.paused && !app.player.failed) {
-            int done = player_update(&app.player);
-            if (done) {
-                /* Finished: stay on final frame/state until user presses O/B. */
-                /* Mark as eof if not already. */
-                if (!app.player.eof && !app.player.failed) app.player.eof = true;
-            }
+        const Uint32 frame_start = SDL_GetTicks();
+
+        if (app.state == STATE_PLAYING && app.player.active && !app.player.failed) {
+            player_update(&app.player);
         }
 
         /* Ensure cover/thumbnail loaded for menu states (also handles back from player). */
@@ -648,10 +663,10 @@ int main(int argc, char *argv[]) {
 
         render(&app);
 
-        /* Small delay for menu states to avoid spinning; player does its own pacing. */
-        if (app.state != STATE_PLAYING || app.player.paused || app.player.failed || app.player.eof) {
-            SDL_Delay(16);
-        }
+        /* Swap interval is 0, so pace here and leave the CPU to the decoders. */
+        const Uint32 period = (app.state == STATE_PLAYING && !app.player.paused) ? 8 : 16;
+        const Uint32 spent = SDL_GetTicks() - frame_start;
+        SDL_Delay(spent < period ? period - spent : 1);
     }
 
     player_close(&app.player);
