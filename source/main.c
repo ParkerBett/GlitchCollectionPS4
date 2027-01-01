@@ -570,7 +570,7 @@ int main(int argc, char *argv[]) {
 
     SDL_RendererInfo renderer_info;
     memset(&renderer_info, 0, sizeof(renderer_info));
-    if (SDL_GetRendererInfo(app.renderer, &renderer_info) == 0) {
+    if (app.renderer && SDL_GetRendererInfo(app.renderer, &renderer_info) == 0) {
         printf("[RENDERER] %s flags=0x%08x max_texture=%dx%d\n",
                renderer_info.name ? renderer_info.name : "unknown",
                renderer_info.flags,
