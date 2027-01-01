@@ -32,6 +32,17 @@ static bool load_piglet_modules(void) {
     char system_dir[256];
     snprintf(system_dir, sizeof(system_dir), "/%s/common/lib", sandbox ? sandbox : "system");
 
+    /* Load the platform services Piglet depends on before its runtime modules. */
+    static const char *system_modules[] = {
+        "libSceSysCore", "libSceMbus", "libSceIpmi", "libSceSystemService",
+        "libSceUserService", "libSceAudioOut", "libScePad"
+    };
+    for (unsigned i = 0; i < sizeof(system_modules) / sizeof(system_modules[0]); ++i) {
+        char path[320];
+        snprintf(path, sizeof(path), "%s/%s.sprx", system_dir, system_modules[i]);
+        load_module(path);
+    }
+
     const char *dirs[] = { "/data/self/system/common/lib", system_dir };
     for (unsigned i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
         char piglet[320], compiler[320];
