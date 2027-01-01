@@ -186,17 +186,21 @@ bool gfx_init(int width, int height) {
     s_height = height;
     if (!load_piglet_modules()) return false;
 
-    /* Match the official OpenOrbis Piglet sample's known-working allocation. */
+    /*
+     * Use the smaller allocation validated by the Ship of Harkinian PS4 port.
+     * The OpenOrbis sample's 250 MiB system pool exhausts the direct-memory
+     * budget available to this application category on real hardware.
+     */
     OrbisPglConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.size = sizeof(cfg);
     cfg.flags = ORBIS_PGL_FLAGS_USE_COMPOSITE_EXT |
                 ORBIS_PGL_FLAGS_USE_FLEXIBLE_MEMORY | 0x60;
     cfg.processOrder = 1;
-    cfg.systemSharedMemorySize = 250ull * 1024ull * 1024ull;
+    cfg.systemSharedMemorySize = 128ull * 1024ull * 1024ull;
     cfg.videoSharedMemorySize = 512ull * 1024ull * 1024ull;
-    cfg.maxMappedFlexibleMemory = 170ull * 1024ull * 1024ull;
-    cfg.drawCommandBufferSize = 1u << 20;
+    cfg.maxMappedFlexibleMemory = 236ull * 1024ull * 1024ull;
+    cfg.drawCommandBufferSize = 4u << 20;
     cfg.lcueResourceBufferSize = 1u << 20;
     cfg.dbgPosCmd_0x40 = width;
     cfg.dbgPosCmd_0x44 = height;
