@@ -60,24 +60,24 @@ static bool load_piglet_modules(void) {
         snprintf(piglet, sizeof(piglet), "%s/libScePigletv2VSH.sprx", dirs[i]);
         snprintf(shaders, sizeof(shaders), "%s/libScePrecompiledShaders.sprx", dirs[i]);
 
-        printf("[GFX] Trying Piglet modules in %s\\n", dirs[i]);
+        printf("[GFX] Trying Piglet modules in %s\n", dirs[i]);
         int p = load_module(piglet);
         if (p < 0) continue;
 
         int s = load_module(shaders);
         if (s >= 0) {
-            printf("[GFX] Piglet runtime modules loaded.\\n");
+            printf("[GFX] Piglet runtime modules loaded.\n");
             return true;
         }
 
-        printf("[GFX] Precompiled shader module unavailable; unloading Piglet.\\n");
+        printf("[GFX] Precompiled shader module unavailable; unloading Piglet.\n");
         int stop_result = 0;
         sceKernelStopUnloadModule(p, 0, NULL, 0, NULL, &stop_result);
     }
 
-    printf("[GFX] Piglet runtime modules unavailable. Install matching\\n"
-           "libScePigletv2VSH.sprx and libScePrecompiledShaders.sprx files\\n"
-           "in app0/sce_module or a supported console module directory.\\n");
+    printf("[GFX] Piglet runtime modules unavailable. Install matching\n"
+           "libScePigletv2VSH.sprx and libScePrecompiledShaders.sprx files\n"
+           "in app0/sce_module or a supported console module directory.\n");
     return false;
 }
 
