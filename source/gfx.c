@@ -1,3 +1,10 @@
+#ifdef __PS4__
+/* Select OpenOrbis native EGL window types before SDL can include eglplatform.h. */
+#ifndef __PIGLET__
+#define __PIGLET__ 1
+#endif
+#endif
+
 #include "gfx.h"
 
 #include <stdio.h>
