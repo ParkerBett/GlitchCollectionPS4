@@ -29,20 +29,20 @@ The app needs a matching pair of Sony runtime modules:
 
 These are not redistributable project dependencies. Do not add copies of these Sony binaries to this repository or its packages. The renderer should load the pair from the app's `sce_module` directory or a supported console module directory and report a clear startup error if either module is unavailable.
 
-The modules must match. A mismatched pair can prevent shader compilation or graphics initialization.
+The modules must match. The precompiled shader table is a required runtime dependency and must expose the shader entries used by the renderer.
 
 ## Integration plan
 
 1. Add a PS4-only Piglet/EGL bootstrap. Load `libScePigletv2VSH.sprx` and `libScePrecompiledShaders.sprx`, configure Piglet, create an EGL window surface and GLES2 context, and log the GL vendor/renderer/version.
 2. Keep SDL's existing renderer path for PC builds. On PS4, SDL must not be relied on for drawing.
-3. Add a small renderer abstraction for rectangles, text glyphs, images, and video frames. Use GLES2 shaders compatible with GLSL ES 1.00. Avoid VAOs, GLES3-only calls, and unsupported framebuffer operations.
+3. Add a small renderer abstraction for rectangles, text glyphs, images, and video frames. Retail Piglet uses PSSL binaries from the precompiled shader table; load the `texmap/v_2.vert` and `texmap/f_2.frag` entries with `glShaderBinary` rather than compiling GLSL source at runtime. Avoid VAOs, GLES3-only calls, and unsupported framebuffer operations.
 4. Upload decoded image surfaces to GL textures. Upload video frames to a persistent GL texture rather than creating SDL streaming textures.
 5. Route menu and player drawing through the renderer abstraction and swap the Piglet EGL surface once per frame.
 6. Preserve the existing input and audio paths initially. Audio scheduling and decoder throughput remain separate follow-up work.
 
 ## Memory and performance cautions
 
-Piglet configuration consumes PS4 graphics memory and must be sized for this application's FFmpeg/dav1d memory requirements. Do not blindly copy the largest configuration from another game. Try bounded configurations and log each failed initialization stage. A 1920x1080 RGBA video frame is approximately 8 MiB before any extra render targets or copies.
+Piglet configuration consumes PS4 graphics memory. The current configuration follows the official OpenOrbis Piglet sample's 250 MiB system, 512 MiB video, and 170 MiB flexible-memory settings. Revisit these allocations if the application later encounters memory pressure from FFmpeg/dav1d. A 1920x1080 RGBA video frame is approximately 8 MiB before any extra copies.
 
 Use swap interval 0 initially. Piglet ports have reported problematic or excessive blocking with interval 1 on some firmware/configuration combinations. Frame pacing can be added separately once rendering is stable.
 
