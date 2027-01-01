@@ -593,7 +593,7 @@ void player_close(Player *p) {
 /* ---- controls (main thread) ---- */
 
 void player_toggle_pause(Player *p) {
-    if (!p || !p->active) return;
+    if (!p || !p->active || p->eof) return;
     struct PlayerImpl *s = p->impl;
     SDL_LockMutex(s->lock);
     s->wall_base_ms = clock_ms(s); /* freeze or resume from here */
@@ -623,7 +623,7 @@ void player_seek_to(Player *p, double seconds) {
 
 /* Only records the target: player_update seeks once the presses stop. */
 void player_seek(Player *p, double seconds_delta) {
-    if (!p || !p->active) return;
+    if (!p || !p->active || p->eof) return;
     double target = player_elapsed_seconds(p) + seconds_delta;
     const double last = p->duration_ms / 1000.0 - 3.0; /* leave something to play */
     if (last > 0 && target > last) target = last;
@@ -688,7 +688,7 @@ static void upload_frame(Player *p, struct PlayerImpl *s, const FrameSlot *slot)
 }
 
 int player_update(Player *p) {
-    if (!p || !p->active || p->failed) return 1;
+    if (!p || !p->active || p->failed || p->eof) return 1;
     if (p->seek_pending) {
         if (SDL_GetTicks() - p->seek_requested < 300) return 0;
         p->seek_pending = false;
@@ -743,7 +743,18 @@ int player_update(Player *p) {
           (!s->audio_device || SDL_GetQueuedAudioSize(s->audio_device) == 0)) ||
          (p->duration_ms > 0 && clock_ms(s) > p->duration_ms + 1000.0));
     SDL_UnlockMutex(s->lock);
-    if (finished) p->eof = true;
+    if (finished && !p->eof) {
+        /* Freeze on the last frame and silence audio during the return delay. */
+        SDL_LockMutex(s->lock);
+        s->wall_base_ms = clock_ms(s);
+        s->wall_ticks = SDL_GetTicks();
+        s->paused = true;
+        if (s->audio_device) SDL_PauseAudioDevice(s->audio_device, 1);
+        SDL_UnlockMutex(s->lock);
+        p->paused = true;
+        p->eof = true;
+        p->eof_ticks = SDL_GetTicks();
+    }
     return finished;
 }
 
