@@ -95,7 +95,7 @@ Current show folder names:
   - FFmpeg libraries (`avformat`, `avcodec`, `avutil`, `swscale`, `swresample`)
   - zlib / bzip2
 - Bundled `library/include` + `library/lib` contain the PS4 static FFmpeg port, `libdav1d`, and `sce_module/libc.prx` + `sce_module/libSceFios2.prx`.
-- A PS4 running homebrew-enabled firmware (e.g. GoldHEN) for installation/testing.
+- A PS4 running homebrew-enabled firmware (e.g. GoldHEN) for installation/testing.\n- For PS4 GPU rendering, the console must have a matching `libScePigletv2VSH.sprx` and `libSceShaccVSH.sprx` runtime pair available under `/data/self/system/common/lib`. These Sony modules are not included in this repository or package.
 
 ## Building
 
@@ -147,11 +147,11 @@ make pkg
 ## Technical Notes
 
 - Written in C.
-- UI/rendering/input: SDL2 + SDL2_image with a built-in 5x7 bitmap font (no TTF dependency).
+- UI/input: SDL2 + SDL2_image with a built-in 5x7 bitmap font (no TTF dependency).\n- PS4 rendering: Piglet EGL + OpenGL ES 2.0; desktop builds retain the SDL renderer.
 - JPEG artwork falls back to FFmpeg decoding when PS4 SDL2_image lacks JPEG support.
 - Video/audio decode: FFmpeg (`libavformat`, `libavcodec`, `libswscale`, `libswresample`).
 - Bundled videos are AV1 + Opus MP4s. The PS4 FFmpeg port's built-in `av1` decoder is hardware-accelerated only, so `third_party/dav1d-1.5.2` is cross-compiled for PS4 (`libdav1d.a`) and `third_party/ffmpeg_patch/libdav1d.c` registers FFmpeg's `libdav1d` software decoder in the local `libavcodec.a` codec list.
-- Video is decoded to an SDL texture and presented with aspect-ratio-preserving letterboxing.
+- Video is decoded to a persistent RGBA texture and presented with aspect-ratio-preserving letterboxing. On PS4, the texture and all UI drawing are handled by Piglet GLES2; SDL remains responsible for audio, events, input and timing.
 - Audio is decoded/resampled to S16 stereo and queued to SDL audio.
 - The 3DS version is used as the behavioral reference (menu flow, controls, no auto-next, keyframe seeking).
 
