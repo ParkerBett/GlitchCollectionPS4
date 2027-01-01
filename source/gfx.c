@@ -173,7 +173,7 @@ bool gfx_init(int width, int height) {
     }
 
     printf("[GFX] EGL %d.%d, GL=%s, renderer=%s\n", major, minor,
-           glGetString(GL_VERSION), glGetString(GL_RENDERER));
+           (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
     if (!create_program()) return false;
     glViewport(0, 0, width, height);
     glDisable(GL_DEPTH_TEST);
