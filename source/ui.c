@@ -186,7 +186,7 @@ GfxTexture *ui_load_texture(SDL_Renderer *renderer, const char *path) {
     GfxTexture *tex = gfx_texture_from_surface(renderer, surf);
     SDL_FreeSurface(surf);
     if (!tex) {
-        printf("[UI] CreateTexture failed '%s': %s\n", path, SDL_GetError());
+        printf("[UI] Texture creation failed '%s'\n", path);
     }
     return tex;
 }
