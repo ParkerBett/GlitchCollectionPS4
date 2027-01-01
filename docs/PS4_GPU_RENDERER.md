@@ -22,18 +22,18 @@ https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/tree/master/samples/piglet/
 
 ## Runtime requirements
 
-The console needs a matching pair of Sony runtime modules:
+The app needs a matching pair of Sony runtime modules:
 
 - `libScePigletv2VSH.sprx`
-- `libSceShaccVSH.sprx`
+- `libScePrecompiledShaders.sprx`
 
-These are not redistributable project dependencies. Do not add copies of these Sony binaries to this repository or its packages. The renderer should load the pair from the console's system module directory and report a clear startup error if either module is unavailable.
+These are not redistributable project dependencies. Do not add copies of these Sony binaries to this repository or its packages. The renderer should load the pair from the app's `sce_module` directory or a supported console module directory and report a clear startup error if either module is unavailable.
 
 The modules must match. A mismatched pair can prevent shader compilation or graphics initialization.
 
 ## Integration plan
 
-1. Add a PS4-only Piglet/EGL bootstrap. Load the two modules, configure Piglet, create an EGL window surface and GLES2 context, and log the GL vendor/renderer/version.
+1. Add a PS4-only Piglet/EGL bootstrap. Load `libScePigletv2VSH.sprx` and `libScePrecompiledShaders.sprx`, configure Piglet, create an EGL window surface and GLES2 context, and log the GL vendor/renderer/version.
 2. Keep SDL's existing renderer path for PC builds. On PS4, SDL must not be relied on for drawing.
 3. Add a small renderer abstraction for rectangles, text glyphs, images, and video frames. Use GLES2 shaders compatible with GLSL ES 1.00. Avoid VAOs, GLES3-only calls, and unsupported framebuffer operations.
 4. Upload decoded image surfaces to GL textures. Upload video frames to a persistent GL texture rather than creating SDL streaming textures.
