@@ -1,6 +1,7 @@
 #include "media.h"
 #include "ui.h"
 #include "player.h"
+#include "gfx.h"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -39,10 +40,10 @@ typedef struct {
     int show_index;
     int episode_index; /* 0-based */
 
-    SDL_Texture *show_cover;
+    GfxTexture *show_cover;
     char show_cover_path[512];
 
-    SDL_Texture *episode_thumb;
+    GfxTexture *episode_thumb;
     char episode_thumb_path[512];
 
     Player player;
@@ -50,14 +51,14 @@ typedef struct {
     bool running;
 } App;
 
-static void set_texture(SDL_Texture **slot, char *slot_path, size_t slot_path_size,
+static void set_texture(GfxTexture **slot, char *slot_path, size_t slot_path_size,
                         SDL_Renderer *renderer, const char *new_path) {
     if (!slot || !slot_path) return;
     /* Avoid retrying the same path every frame when load fails (expensive). */
     if (strncmp(slot_path, new_path, slot_path_size) == 0) return;
 
     if (*slot) {
-        SDL_DestroyTexture(*slot);
+        gfx_texture_destroy(*slot);
         *slot = NULL;
     }
     strncpy(slot_path, new_path, slot_path_size - 1);
@@ -86,7 +87,7 @@ static void load_episode_thumb(App *app) {
     }
 
     if (app->episode_thumb) {
-        SDL_DestroyTexture(app->episode_thumb);
+        gfx_texture_destroy(app->episode_thumb);
         app->episode_thumb = NULL;
     }
     strncpy(app->episode_thumb_path, path, sizeof(app->episode_thumb_path) - 1);
@@ -101,8 +102,8 @@ static void load_episode_thumb(App *app) {
 }
 
 static void unload_textures(App *app) {
-    if (app->show_cover) { SDL_DestroyTexture(app->show_cover); app->show_cover = NULL; }
-    if (app->episode_thumb) { SDL_DestroyTexture(app->episode_thumb); app->episode_thumb = NULL; }
+    if (app->show_cover) { gfx_texture_destroy(app->show_cover); app->show_cover = NULL; }
+    if (app->episode_thumb) { gfx_texture_destroy(app->episode_thumb); app->episode_thumb = NULL; }
     app->show_cover_path[0] = '\0';
     app->episode_thumb_path[0] = '\0';
 }
@@ -112,8 +113,8 @@ static void start_episode(App *app) {
     snprintf(path, sizeof(path), "%s/%s/%d.mp4", VIDEOS_ROOT, SHOWS[app->show_index].folder, app->episode_index + 1);
 
     /* Free menu textures to save memory during playback. */
-    if (app->episode_thumb) { SDL_DestroyTexture(app->episode_thumb); app->episode_thumb = NULL; app->episode_thumb_path[0] = '\0'; }
-    if (app->show_cover) { SDL_DestroyTexture(app->show_cover); app->show_cover = NULL; app->show_cover_path[0] = '\0'; }
+    if (app->episode_thumb) { gfx_texture_destroy(app->episode_thumb); app->episode_thumb = NULL; app->episode_thumb_path[0] = '\0'; }
+    if (app->show_cover) { gfx_texture_destroy(app->show_cover); app->show_cover = NULL; app->show_cover_path[0] = '\0'; }
 
     if (app->player.active) player_close(&app->player);
 
@@ -355,7 +356,7 @@ static void render_shows(App *app) {
     if (app->show_cover) {
         /* Fit image preserving aspect */
         int texW = 0, texH = 0;
-        SDL_QueryTexture(app->show_cover, NULL, NULL, &texW, &texH);
+        gfx_texture_size(app->show_cover, &texW, &texH);
         SDL_Rect dst = { px + 30, py + 30, pw - 60, 520 };
         if (texW > 0 && texH > 0) {
             float sa = (float)texW / (float)texH;
@@ -363,7 +364,7 @@ static void render_shows(App *app) {
             if (sa > da) { dst.h = (int)(dst.w / sa); dst.y = py + 30 + (520 - dst.h) / 2; }
             else { dst.w = (int)(dst.h * sa); dst.x = px + 30 + ((pw - 60) - dst.w) / 2; }
         }
-        SDL_RenderCopy(app->renderer, app->show_cover, NULL, &dst);
+        gfx_texture_draw(app->renderer, app->show_cover, dst);
     } else {
         ui_draw_text(&app->ui, app->ui.font_scale, "(cover image not found)", px + 60, py + 260, COL_DIM);
     }
@@ -403,7 +404,7 @@ static void render_episodes(App *app) {
 
     if (app->episode_thumb) {
         int texW = 0, texH = 0;
-        SDL_QueryTexture(app->episode_thumb, NULL, NULL, &texW, &texH);
+        gfx_texture_size(app->episode_thumb, &texW, &texH);
         SDL_Rect dst = { px + 30, py + 30, pw - 60, 520 };
         if (texW > 0 && texH > 0) {
             float sa = (float)texW / (float)texH;
@@ -411,7 +412,7 @@ static void render_episodes(App *app) {
             if (sa > da) { dst.h = (int)(dst.w / sa); dst.y = py + 30 + (520 - dst.h) / 2; }
             else { dst.w = (int)(dst.h * sa); dst.x = px + 30 + ((pw - 60) - dst.w) / 2; }
         }
-        SDL_RenderCopy(app->renderer, app->episode_thumb, NULL, &dst);
+        gfx_texture_draw(app->renderer, app->episode_thumb, dst);
     } else {
         ui_draw_text(&app->ui, app->ui.font_scale, "(thumbnail not found)", px + 60, py + 260, COL_DIM);
     }
@@ -436,8 +437,7 @@ static void format_time(double seconds, char *out, size_t out_size) {
 }
 
 static void render_playing(App *app) {
-    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 255);
-    SDL_RenderClear(app->renderer);
+    gfx_begin_frame(app->renderer, COL_BLACK);
 
     const Show *s = &SHOWS[app->show_index];
 
@@ -507,8 +507,7 @@ static void render_playing(App *app) {
 }
 
 static void render(App *app) {
-    SDL_SetRenderDrawColor(app->renderer, COL_BG.r, COL_BG.g, COL_BG.b, COL_BG.a);
-    SDL_RenderClear(app->renderer);
+    gfx_begin_frame(app->renderer, COL_BG);
 
     switch (app->state) {
         case STATE_SHOWS:    render_shows(app); break;
@@ -516,7 +515,7 @@ static void render(App *app) {
         case STATE_PLAYING:  render_playing(app); break;
     }
 
-    SDL_RenderPresent(app->renderer);
+    gfx_present(app->renderer);
 }
 
 int main(int argc, char *argv[]) {
@@ -548,6 +547,14 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+#ifdef __PS4__
+    if (!gfx_init(SCREEN_W, SCREEN_H)) {
+        printf("[GFX] Piglet renderer initialization failed. Check the console log and install the matching runtime modules.\n");
+        SDL_DestroyWindow(app.window);
+        SDL_Quit();
+        return 1;
+    }
+#else
     app.renderer = SDL_CreateRenderer(app.window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!app.renderer) {
         printf("SDL_CreateRenderer accelerated failed: %s\n", SDL_GetError());
@@ -559,6 +566,7 @@ int main(int argc, char *argv[]) {
         SDL_Quit();
         return 1;
     }
+#endif
 
     SDL_RendererInfo renderer_info;
     memset(&renderer_info, 0, sizeof(renderer_info));
@@ -622,7 +630,8 @@ int main(int argc, char *argv[]) {
     unload_textures(&app);
     ui_destroy(&app.ui);
 
-    SDL_DestroyRenderer(app.renderer);
+    if (app.renderer) SDL_DestroyRenderer(app.renderer);
+    gfx_shutdown();
     SDL_DestroyWindow(app.window);
     SDL_Quit();
     return 0;
