@@ -333,7 +333,7 @@ static void draw_quad(float x, float y, float w, float h, GLuint tex, SDL_Color 
     glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
     glEnableVertexAttribArray((GLuint)s_position);
-    glVertexAttribPointer((GLuint)s_position, 4, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), vertices);
+    glVertexAttribPointer((GLuint)s_position, 4, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), (const void *)0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisableVertexAttribArray((GLuint)s_position);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
