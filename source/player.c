@@ -1,5 +1,6 @@
 #include "player.h"
 #include "gfx.h"
+#include "diag.h"
 
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
@@ -158,11 +159,13 @@ static int demux_main(void *arg) {
     struct PlayerImpl *s = arg;
     for (;;) {
         SDL_LockMutex(s->lock);
+        diag_stage(DIAG_DEMUX, "waiting: queues full");
         while (!s->quit && demux_must_wait(s)) SDL_CondWait(s->cond, s->lock);
         const bool quit = s->quit;
         SDL_UnlockMutex(s->lock);
         if (quit) break;
 
+        diag_stage(DIAG_DEMUX, "reading file");
         AVPacket *pkt = av_packet_alloc();
         const int ret = pkt ? av_read_frame(s->fmt, pkt) : AVERROR(ENOMEM);
 
@@ -240,10 +243,13 @@ static int audio_main(void *arg) {
 
     while (frame && !should_quit(s)) {
         if (SDL_GetQueuedAudioSize(s->audio_device) >= target) {
+            diag_stage(DIAG_AUDIO, "waiting: audio queue full");
             SDL_Delay(5);
             continue;
         }
+        diag_stage(DIAG_AUDIO, "waiting: packet");
         AVPacket *pkt = next_packet(s, &s->aq);
+        diag_stage(DIAG_AUDIO, "decoding");
         if (!pkt && should_quit(s)) break;
         const bool flushing = pkt == NULL;
         int sent;
@@ -313,6 +319,7 @@ static void deliver_frame(struct PlayerImpl *s, AVFrame *frame, double pts_ms, U
         SDL_UnlockMutex(s->lock);
         return;
     }
+    diag_stage(DIAG_VIDEO, "waiting: frame slot");
     while (!s->quit && s->slot_count == FRAME_SLOTS) SDL_CondWait(s->cond, s->lock);
     if (s->quit) {
         SDL_UnlockMutex(s->lock);
@@ -322,6 +329,7 @@ static void deliver_frame(struct PlayerImpl *s, AVFrame *frame, double pts_ms, U
     FrameSlot *slot = &s->slots[(s->slot_head + s->slot_count) % FRAME_SLOTS];
     SDL_UnlockMutex(s->lock);
 
+    diag_stage(DIAG_VIDEO, "converting");
     const Uint64 begin = SDL_GetPerformanceCounter();
     const int stride = frame->width * 4;
     const int needed = stride * frame->height + 64;
@@ -361,12 +369,14 @@ static int video_main(void *arg) {
 
     while (frame && !should_quit(s)) {
         resync_to_keyframe(s);
+        diag_stage(DIAG_VIDEO, "waiting: packet");
         AVPacket *pkt = next_packet(s, &s->vq);
         if (!pkt && should_quit(s)) break;
         const bool flushing = pkt == NULL;
         int sent;
         /* A packet stays pending until the decoder accepts it. */
         do {
+            diag_stage(DIAG_VIDEO, "decoding");
             Uint64 begin = SDL_GetPerformanceCounter();
             sent = avcodec_send_packet(s->vdec, pkt);
             Uint64 spent = SDL_GetPerformanceCounter() - begin;
@@ -671,7 +681,9 @@ int player_update(Player *p) {
 
     if (due) {
         /* The producer cannot touch the head slot until it is released. */
+        diag_stage(DIAG_MAIN, "texture upload");
         upload_frame(p, s, due);
+        diag_stage(DIAG_MAIN, "player update");
         SDL_LockMutex(s->lock);
         s->slot_head = (s->slot_head + 1) % FRAME_SLOTS;
         s->slot_count--;

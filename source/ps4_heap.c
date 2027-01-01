@@ -50,7 +50,7 @@ static volatile int s_lock;
 
 static void heap_lock(void) {
     while (__sync_lock_test_and_set(&s_lock, 1)) {
-        while (s_lock) __builtin_ia32_pause();
+        while (s_lock) sceKernelUsleep(50);
     }
 }
 

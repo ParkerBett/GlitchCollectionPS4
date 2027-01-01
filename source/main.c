@@ -2,6 +2,7 @@
 #include "ui.h"
 #include "player.h"
 #include "gfx.h"
+#include "diag.h"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -535,6 +536,7 @@ static void render(App *app) {
         case STATE_PLAYING:  render_playing(app); break;
     }
 
+    diag_stage(DIAG_MAIN, "swap buffers");
     gfx_present(app->renderer);
 }
 
@@ -676,6 +678,8 @@ int main(int argc, char *argv[]) {
 
     load_show_cover(&app);
 
+    diag_start();
+
     while (app.running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -684,6 +688,8 @@ int main(int argc, char *argv[]) {
 
         /* Update player if active. */
         const Uint32 frame_start = SDL_GetTicks();
+        diag_heartbeat();
+        diag_stage(DIAG_MAIN, "player update");
 
         if (app.state == STATE_PLAYING && app.player.active && !app.player.failed) {
             player_update(&app.player);
@@ -693,12 +699,13 @@ int main(int argc, char *argv[]) {
         if (app.state == STATE_SHOWS && !app.show_cover) load_show_cover(&app);
         if (app.state == STATE_EPISODES && !app.episode_thumb) load_episode_thumb(&app);
 
+        diag_stage(DIAG_MAIN, "drawing");
         render(&app);
+        diag_stage(DIAG_MAIN, "events");
 
-        /* Swap interval is 0, so pace here and leave the CPU to the decoders. */
-        const Uint32 period = (app.state == STATE_PLAYING && !app.player.paused) ? 8 : 16;
+        /* Swap interval is 0: never submit faster than the display refreshes. */
         const Uint32 spent = SDL_GetTicks() - frame_start;
-        SDL_Delay(spent < period ? period - spent : 1);
+        SDL_Delay(spent < 16 ? 16 - spent : 1);
     }
 
     player_close(&app.player);
