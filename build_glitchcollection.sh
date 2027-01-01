@@ -15,6 +15,8 @@ fail() {
 }
 
 command -v make >/dev/null 2>&1 || fail "make was not found. Install it in MSYS2 with: pacman -S make"
+command -v cp >/dev/null 2>&1 || fail "cp was not found in MSYS2."
+command -v rm >/dev/null 2>&1 || fail "rm was not found in MSYS2."
 command -v powershell.exe >/dev/null 2>&1 || fail "powershell.exe was not found. Run this script from MSYS2 on Windows."
 
 [[ -f "$OO_PS4_TOOLCHAIN/link.x" ]] || fail "OpenOrbis link.x was not found at $OO_PS4_TOOLCHAIN/link.x"
