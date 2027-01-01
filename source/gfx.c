@@ -1,5 +1,4 @@
 #ifdef __PS4__
-/* Select OpenOrbis native EGL window types before SDL can include eglplatform.h. */
 #ifndef __PIGLET__
 #define __PIGLET__ 1
 #endif
@@ -17,124 +16,169 @@
 #include <GLES2/gl2.h>
 #include <orbis/libkernel.h>
 #include <orbis/Pigletv2VSH.h>
-#include <unistd.h>
+
+typedef struct {
+    const char *ident;
+    unsigned char hash[16];
+    uint64_t len;
+    unsigned char *code;
+} OrbisShaderBlob;
+
+/* Exported by libScePrecompiledShaders, linked by the Makefile. */
+extern OrbisShaderBlob scePrecompiledShaderEntries[];
 
 static EGLDisplay s_display = EGL_NO_DISPLAY;
 static EGLSurface s_surface = EGL_NO_SURFACE;
 static EGLContext s_context = EGL_NO_CONTEXT;
-static GLuint s_program, s_vbo;
-static GLint s_position, s_texcoord, s_resolution, s_color, s_textured, s_sampler;
+static bool s_egl_initialized;
+static bool s_gl_ready;
+static GLuint s_program;
+static GLuint s_vbo;
+static GLuint s_solid_texture;
+static GLint s_position;
+static GLint s_sampler;
+static GLint s_model;
+static GLint s_projection;
+static GLint s_texture_space;
+static GLint s_opacity;
 static int s_width, s_height;
 
 static int load_module(const char *path) {
     int start_result = 0;
     int handle = (int)sceKernelLoadStartModule(path, 0, NULL, 0, NULL, &start_result);
-    if (handle < 0) printf("[GFX] Could not load %s: 0x%08x\n", path, (unsigned int)handle);
-    else printf("[GFX] Loaded %s\n", path);
+    if (handle < 0) printf("[GFX] Could not load %s: 0x%08x (start 0x%08x)\n", path,
+                           (unsigned int)handle, (unsigned int)start_result);
+    else printf("[GFX] Loaded %s (start 0x%08x)\n", path, (unsigned int)start_result);
     return handle;
 }
 
 static bool load_piglet_modules(void) {
     const char *sandbox = sceKernelGetFsSandboxRandomWord();
-    char sandbox_dir[256] = {0};
+    char module_dir[256] = {0};
     if (sandbox && sandbox[0]) {
-        snprintf(sandbox_dir, sizeof(sandbox_dir), "/%s/common/lib", sandbox);
+        snprintf(module_dir, sizeof(module_dir), "/%s/common/lib", sandbox);
     }
 
-    /*
-     * OpenOrbis's Piglet sample loads the precompiled shader table, not
-     * libSceShaccVSH. Try the app package first, then the console's common
-     * module locations. Do not use access()/stat() here: attempt the module
-     * load directly and report the kernel's result instead.
-     */
-    const char *dirs[] = {
-        "/app0/sce_module",
-        sandbox_dir,
-        "/data/self/system/common/lib"
-    };
-
+    /* This is the module layout used by the official OpenOrbis Piglet sample. */
+    const char *dirs[] = { module_dir, "/app0/sce_module", "/data/self/system/common/lib" };
     for (unsigned i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
         if (!dirs[i][0]) continue;
-
         char piglet[320], shaders[320];
         snprintf(piglet, sizeof(piglet), "%s/libScePigletv2VSH.sprx", dirs[i]);
         snprintf(shaders, sizeof(shaders), "%s/libScePrecompiledShaders.sprx", dirs[i]);
+        printf("[GFX] Trying Piglet runtime directory: %s\n", dirs[i]);
 
-        printf("[GFX] Trying Piglet modules in %s\n", dirs[i]);
         int p = load_module(piglet);
         if (p < 0) continue;
-
         int s = load_module(shaders);
         if (s >= 0) {
             printf("[GFX] Piglet runtime modules loaded.\n");
             return true;
         }
 
-        printf("[GFX] Precompiled shader module unavailable; unloading Piglet.\n");
         int stop_result = 0;
         sceKernelStopUnloadModule(p, 0, NULL, 0, NULL, &stop_result);
     }
 
-    printf("[GFX] Piglet runtime modules unavailable. Install matching\n"
-           "libScePigletv2VSH.sprx and libScePrecompiledShaders.sprx files\n"
-           "in app0/sce_module or a supported console module directory.\n");
+    printf("[GFX] Required Piglet runtime modules unavailable.\n");
     return false;
 }
 
-static GLuint compile_shader(GLenum type, const char *source) {
-    GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, NULL);
-    glCompileShader(shader);
-    GLint ok = GL_FALSE;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024] = {0};
-        glGetShaderInfoLog(shader, sizeof(log) - 1, NULL, log);
-        printf("[GFX] Shader compile failed: %s\n", log);
-        glDeleteShader(shader);
-        return 0;
+static const OrbisShaderBlob *find_precompiled_shader(const char *name) {
+    if (!name || !scePrecompiledShaderEntries) return NULL;
+    for (const OrbisShaderBlob *entry = scePrecompiledShaderEntries;
+         entry->ident != NULL; ++entry) {
+        if (strcmp(entry->ident, name) == 0) return entry;
     }
-    return shader;
+    return NULL;
 }
 
 static bool create_program(void) {
-    static const char *vs =
-        "attribute vec2 a_position; attribute vec2 a_texcoord; varying vec2 v_uv; uniform vec2 u_resolution;"
-        "void main(){ vec2 p=vec2(a_position.x/u_resolution.x*2.0-1.0,1.0-a_position.y/u_resolution.y*2.0);"
-        "gl_Position=vec4(p,0.0,1.0); v_uv=a_texcoord; }";
-    static const char *fs =
-        "precision mediump float; varying vec2 v_uv; uniform sampler2D u_texture;"
-        "uniform vec4 u_color; uniform float u_textured;"
-        "void main(){ vec4 t=texture2D(u_texture,v_uv); gl_FragColor=mix(u_color,t,u_textured); }";
-    GLuint v = compile_shader(GL_VERTEX_SHADER, vs);
-    GLuint f = compile_shader(GL_FRAGMENT_SHADER, fs);
-    if (!v || !f) return false;
+    /*
+     * Retail Piglet uses PSSL binaries from the precompiled shader table.
+     * These WebKit texture shaders are the pair used by OpenOrbis's sample.
+     */
+    const OrbisShaderBlob *vertex = find_precompiled_shader("texmap/v_2.vert");
+    const OrbisShaderBlob *fragment = find_precompiled_shader("texmap/f_2.frag");
+    if (!vertex || !fragment || !vertex->code || !fragment->code ||
+        vertex->len == 0 || fragment->len == 0 ||
+        vertex->len > INT32_MAX || fragment->len > INT32_MAX) {
+        printf("[GFX] Required precompiled texmap shaders were not found.\n");
+        return false;
+    }
+
+    GLuint vs = glCreateShader(GL_VERTEX_SHADER);
+    GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
+    if (!vs || !fs) {
+        printf("[GFX] glCreateShader failed (0x%x).\n", glGetError());
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return false;
+    }
+
+    glShaderBinary(1, &vs, 0, vertex->code, (GLsizei)vertex->len);
+    GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        printf("[GFX] Vertex PSSL load failed: 0x%x\n", error);
+        glDeleteShader(vs); glDeleteShader(fs);
+        return false;
+    }
+    glShaderBinary(1, &fs, 0, fragment->code, (GLsizei)fragment->len);
+    error = glGetError();
+    if (error != GL_NO_ERROR) {
+        printf("[GFX] Fragment PSSL load failed: 0x%x\n", error);
+        glDeleteShader(vs); glDeleteShader(fs);
+        return false;
+    }
+
     s_program = glCreateProgram();
-    glAttachShader(s_program, v);
-    glAttachShader(s_program, f);
-    glBindAttribLocation(s_program, 0, "a_position");
-    glBindAttribLocation(s_program, 1, "a_texcoord");
+    if (!s_program) {
+        printf("[GFX] glCreateProgram failed (0x%x).\n", glGetError());
+        glDeleteShader(vs); glDeleteShader(fs);
+        return false;
+    }
+    glAttachShader(s_program, vs);
+    glAttachShader(s_program, fs);
     glLinkProgram(s_program);
-    glDeleteShader(v);
-    glDeleteShader(f);
-    GLint ok = GL_FALSE;
-    glGetProgramiv(s_program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[1024] = {0};
-        glGetProgramInfoLog(s_program, sizeof(log) - 1, NULL, log);
-        printf("[GFX] Program link failed: %s\n", log);
+    error = glGetError();
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    if (error != GL_NO_ERROR) {
+        printf("[GFX] PSSL program link failed: 0x%x\n", error);
         glDeleteProgram(s_program);
         s_program = 0;
         return false;
     }
-    s_position = 0;
-    s_texcoord = 1;
-    s_resolution = glGetUniformLocation(s_program, "u_resolution");
-    s_color = glGetUniformLocation(s_program, "u_color");
-    s_textured = glGetUniformLocation(s_program, "u_textured");
-    s_sampler = glGetUniformLocation(s_program, "u_texture");
+
+    s_position = glGetAttribLocation(s_program, "a_vertex");
+    s_model = glGetUniformLocation(s_program, "u_modelViewMatrix");
+    s_projection = glGetUniformLocation(s_program, "u_projectionMatrix");
+    s_texture_space = glGetUniformLocation(s_program, "u_textureSpaceMatrix");
+    s_sampler = glGetUniformLocation(s_program, "s_sampler");
+    s_opacity = glGetUniformLocation(s_program, "u_opacity");
+    if (s_position < 0 || s_model < 0 || s_projection < 0 ||
+        s_texture_space < 0 || s_sampler < 0 || s_opacity < 0) {
+        printf("[GFX] Precompiled texmap shader interface is incomplete.\n");
+        glDeleteProgram(s_program);
+        s_program = 0;
+        return false;
+    }
+
     glGenBuffers(1, &s_vbo);
-    return s_vbo != 0;
+    glGenTextures(1, &s_solid_texture);
+    if (!s_vbo || !s_solid_texture || glGetError() != GL_NO_ERROR) {
+        printf("[GFX] Failed to create renderer buffers/textures.\n");
+        return false;
+    }
+    glBindTexture(GL_TEXTURE_2D, s_solid_texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    const GLubyte white[4] = {255,255,255,255};
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+    return glGetError() == GL_NO_ERROR;
 }
 
 bool gfx_init(int width, int height) {
@@ -142,40 +186,48 @@ bool gfx_init(int width, int height) {
     s_height = height;
     if (!load_piglet_modules()) return false;
 
-    /* Conservative memory allocation: keep room for FFmpeg/dav1d in the app heap. */
-    const uint64_t video_sizes[] = { 128ull << 20, 128ull << 20, 96ull << 20 };
-    const uint64_t system_sizes[] = { 64ull << 20, 64ull << 20, 64ull << 20 };
-    const uint64_t flexible_sizes[] = { 64ull << 20, 48ull << 20, 32ull << 20 };
+    /* Match the official OpenOrbis Piglet sample's known-working allocation. */
+    OrbisPglConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.size = sizeof(cfg);
+    cfg.flags = ORBIS_PGL_FLAGS_USE_COMPOSITE_EXT |
+                ORBIS_PGL_FLAGS_USE_FLEXIBLE_MEMORY | 0x60;
+    cfg.processOrder = 1;
+    cfg.systemSharedMemorySize = 250ull * 1024ull * 1024ull;
+    cfg.videoSharedMemorySize = 512ull * 1024ull * 1024ull;
+    cfg.maxMappedFlexibleMemory = 170ull * 1024ull * 1024ull;
+    cfg.drawCommandBufferSize = 1u << 20;
+    cfg.lcueResourceBufferSize = 1u << 20;
+    cfg.dbgPosCmd_0x40 = width;
+    cfg.dbgPosCmd_0x44 = height;
+    cfg.dbgPosCmd_0x48 = 0;
+    cfg.dbgPosCmd_0x4C = 0;
+    cfg.unk_0x5C = 2;
 
-    for (int i = 0; i < 3 && s_display == EGL_NO_DISPLAY; ++i) {
-        OrbisPglConfig cfg;
-        memset(&cfg, 0, sizeof(cfg));
-        cfg.size = sizeof(cfg);
-        cfg.flags = ORBIS_PGL_FLAGS_USE_COMPOSITE_EXT | ORBIS_PGL_FLAGS_USE_FLEXIBLE_MEMORY | 0x60;
-        cfg.processOrder = 1;
-        cfg.systemSharedMemorySize = system_sizes[i];
-        cfg.videoSharedMemorySize = video_sizes[i];
-        cfg.maxMappedFlexibleMemory = flexible_sizes[i];
-        cfg.drawCommandBufferSize = 1u << 20;
-        cfg.lcueResourceBufferSize = 1u << 20;
-        cfg.dbgPosCmd_0x40 = width;
-        cfg.dbgPosCmd_0x44 = height;
-        cfg.unk_0x5C = 2;
-        if (!scePigletSetConfigurationVSH(&cfg)) {
-            printf("[GFX] Piglet configuration %d rejected.\n", i);
-            continue;
-        }
-        s_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        if (s_display == EGL_NO_DISPLAY) printf("[GFX] eglGetDisplay failed for memory profile %d (0x%x).\n", i, eglGetError());
-    }
-    if (s_display == EGL_NO_DISPLAY) return false;
-
-    EGLint major = 0, minor = 0;
-    if (!eglInitialize(s_display, &major, &minor) || !eglBindAPI(EGL_OPENGL_ES_API)) {
-        printf("[GFX] EGL initialization failed: 0x%x\n", eglGetError());
+    if (!scePigletSetConfigurationVSH(&cfg)) {
+        printf("[GFX] scePigletSetConfigurationVSH failed.\n");
         return false;
     }
-    eglSwapInterval(s_display, 0);
+    s_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (s_display == EGL_NO_DISPLAY) {
+        printf("[GFX] eglGetDisplay failed: 0x%x\n", eglGetError());
+        return false;
+    }
+
+    EGLint major = 0, minor = 0;
+    if (!eglInitialize(s_display, &major, &minor)) {
+        printf("[GFX] eglInitialize failed: 0x%x\n", eglGetError());
+        return false;
+    }
+    s_egl_initialized = true;
+    if (!eglBindAPI(EGL_OPENGL_ES_API)) {
+        printf("[GFX] eglBindAPI failed: 0x%x\n", eglGetError());
+        return false;
+    }
+    if (!eglSwapInterval(s_display, 0)) {
+        printf("[GFX] eglSwapInterval failed: 0x%x\n", eglGetError());
+        return false;
+    }
 
     const EGLint attrs[] = {
         EGL_RED_SIZE,8, EGL_GREEN_SIZE,8, EGL_BLUE_SIZE,8, EGL_ALPHA_SIZE,8,
@@ -185,72 +237,105 @@ bool gfx_init(int width, int height) {
     EGLConfig config;
     EGLint count = 0;
     if (!eglChooseConfig(s_display, attrs, &config, 1, &count) || count < 1) {
-        printf("[GFX] No compatible EGL config: 0x%x\n", eglGetError());
+        printf("[GFX] eglChooseConfig failed: 0x%x (configs=%d)\n", eglGetError(), count);
         return false;
     }
 
-    OrbisPglWindow window;
-    memset(&window, 0, sizeof(window));
-    window.uID = 0;
-    window.uWidth = (uint32_t)width;
-    window.uHeight = (uint32_t)height;
+    OrbisPglWindow window = {0, (uint32_t)width, (uint32_t)height};
     const EGLint win_attrs[] = { EGL_RENDER_BUFFER, EGL_BACK_BUFFER, EGL_NONE };
     s_surface = eglCreateWindowSurface(s_display, config, &window, win_attrs);
-    const EGLint ctx_attrs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
-    s_context = eglCreateContext(s_display, config, EGL_NO_CONTEXT, ctx_attrs);
-    if (s_surface == EGL_NO_SURFACE || s_context == EGL_NO_CONTEXT ||
-        !eglMakeCurrent(s_display, s_surface, s_surface, s_context)) {
-        printf("[GFX] EGL context creation failed: 0x%x\n", eglGetError());
+    if (s_surface == EGL_NO_SURFACE) {
+        printf("[GFX] eglCreateWindowSurface failed: 0x%x\n", eglGetError());
         return false;
     }
+    const EGLint ctx_attrs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+    s_context = eglCreateContext(s_display, config, EGL_NO_CONTEXT, ctx_attrs);
+    if (s_context == EGL_NO_CONTEXT) {
+        printf("[GFX] eglCreateContext failed: 0x%x\n", eglGetError());
+        return false;
+    }
+    if (!eglMakeCurrent(s_display, s_surface, s_surface, s_context)) {
+        printf("[GFX] eglMakeCurrent failed: 0x%x\n", eglGetError());
+        return false;
+    }
+    s_gl_ready = true;
 
     printf("[GFX] EGL %d.%d, GL=%s, renderer=%s\n", major, minor,
            (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
     if (!create_program()) return false;
+
     glViewport(0, 0, width, height);
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    return true;
+    return glGetError() == GL_NO_ERROR;
 }
 
 bool gfx_is_hardware(void) { return true; }
 
 void gfx_shutdown(void) {
-    if (s_vbo) { glDeleteBuffers(1, &s_vbo); s_vbo = 0; }
-    if (s_program) { glDeleteProgram(s_program); s_program = 0; }
-    if (s_display != EGL_NO_DISPLAY) {
+    /* GL calls are only legal after a context was made current. */
+    if (s_gl_ready) {
+        if (s_vbo) glDeleteBuffers(1, &s_vbo);
+        if (s_solid_texture) glDeleteTextures(1, &s_solid_texture);
+        if (s_program) glDeleteProgram(s_program);
+        s_vbo = s_solid_texture = s_program = 0;
+    }
+    if (s_egl_initialized) {
         eglMakeCurrent(s_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (s_surface != EGL_NO_SURFACE) eglDestroySurface(s_display, s_surface);
         if (s_context != EGL_NO_CONTEXT) eglDestroyContext(s_display, s_context);
         eglTerminate(s_display);
     }
+    s_gl_ready = false;
+    s_egl_initialized = false;
     s_surface = EGL_NO_SURFACE;
     s_context = EGL_NO_CONTEXT;
     s_display = EGL_NO_DISPLAY;
 }
 
 static void draw_quad(float x, float y, float w, float h, GLuint tex, SDL_Color color, bool textured) {
-    const GLfloat verts[] = {
-        x,   y,   0,0,  x+w, y,   1,0,
-        x,   y+h, 0,1,  x+w, y+h, 1,1
+    if (!s_gl_ready || !s_program || w <= 0.0f || h <= 0.0f) return;
+    const GLfloat vertices[] = {
+        0,0, 0,0,
+        1,0, 1,0,
+        0,1, 0,1,
+        1,1, 1,1
     };
+    const GLfloat model[16] = {
+        w,0,0,0, 0,h,0,0, 0,0,1,0, x,y,0,1
+    };
+    const GLfloat projection[16] = {
+        2.0f/s_width,0,0,0,
+        0,-2.0f/s_height,0,0,
+        0,0,-1,0,
+        -1,1,0,1
+    };
+    const GLfloat identity[16] = {
+        1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
+    };
+
+    if (!textured) {
+        const GLubyte pixel[4] = {color.r, color.g, color.b, color.a};
+        glBindTexture(GL_TEXTURE_2D, s_solid_texture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        tex = s_solid_texture;
+    }
+
     glUseProgram(s_program);
-    glUniform2f(s_resolution, (float)s_width, (float)s_height);
-    glUniform4f(s_color, color.r/255.0f, color.g/255.0f, color.b/255.0f, color.a/255.0f);
-    glUniform1f(s_textured, textured ? 1.0f : 0.0f);
+    glUniformMatrix4fv(s_model, 1, GL_FALSE, model);
+    glUniformMatrix4fv(s_projection, 1, GL_FALSE, projection);
+    glUniformMatrix4fv(s_texture_space, 1, GL_FALSE, identity);
+    glUniform1f(s_opacity, 1.0f);
     glUniform1i(s_sampler, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
     glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
     glEnableVertexAttribArray((GLuint)s_position);
-    glEnableVertexAttribArray((GLuint)s_texcoord);
-    glVertexAttribPointer((GLuint)s_position, 2, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), (const void*)0);
-    glVertexAttribPointer((GLuint)s_texcoord, 2, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), (const void*)(2*sizeof(GLfloat)));
+    glVertexAttribPointer((GLuint)s_position, 4, GL_FLOAT, GL_FALSE, 4*sizeof(GLfloat), vertices);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisableVertexAttribArray((GLuint)s_position);
-    glDisableVertexAttribArray((GLuint)s_texcoord);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 #else
@@ -274,7 +359,7 @@ void gfx_begin_frame(SDL_Renderer *renderer, SDL_Color clear) {
 void gfx_present(SDL_Renderer *renderer) {
 #ifdef __PS4__
     (void)renderer;
-    eglSwapBuffers(s_display, s_surface);
+    if (s_egl_initialized && s_surface != EGL_NO_SURFACE) eglSwapBuffers(s_display, s_surface);
 #else
     SDL_RenderPresent(renderer);
 #endif
@@ -310,6 +395,7 @@ GfxTexture *gfx_texture_from_surface(SDL_Renderer *renderer, SDL_Surface *surfac
     if (!t) return NULL;
     t->width=surface->w; t->height=surface->h;
 #ifdef __PS4__
+    (void)renderer;
     SDL_Surface *rgba=SDL_ConvertSurfaceFormat(surface,SDL_PIXELFORMAT_RGBA32,0);
     if (!rgba) { free(t); return NULL; }
     size_t pitch=(size_t)rgba->w*4, bytes=pitch*(size_t)rgba->h;
@@ -375,7 +461,7 @@ bool gfx_texture_update_rgba(GfxTexture *t,const void *pixels,int pitch) {
 void gfx_texture_destroy(GfxTexture *t) {
     if(!t)return;
 #ifdef __PS4__
-    if(t->gl)glDeleteTextures(1,&t->gl);
+    if(t->gl && s_gl_ready)glDeleteTextures(1,&t->gl);
 #else
     if(t->sdl)SDL_DestroyTexture(t->sdl);
 #endif
