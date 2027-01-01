@@ -3,6 +3,7 @@
 
 #include <SDL2/SDL.h>
 #include <stdbool.h>
+#include "gfx.h"
 
 typedef struct Player {
     bool active;
@@ -26,7 +27,9 @@ typedef struct Player {
     double video_time_base;
     double audio_time_base;
 
-    SDL_Texture *texture;
+    GfxTexture *texture;
+    unsigned char *video_buf;
+    int video_buf_size;
     SDL_Renderer *renderer;
     int src_w;
     int src_h;

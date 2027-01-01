@@ -3,6 +3,7 @@
 
 #include <SDL2/SDL.h>
 #include <stdbool.h>
+#include "gfx.h"
 
 typedef struct {
     SDL_Renderer *renderer;
@@ -14,7 +15,7 @@ typedef struct {
 bool ui_init(UI *ui, SDL_Renderer *renderer);
 void ui_destroy(UI *ui);
 
-SDL_Texture *ui_load_texture(SDL_Renderer *renderer, const char *path);
+GfxTexture *ui_load_texture(SDL_Renderer *renderer, const char *path);
 void ui_draw_text(UI *ui, int scale, const char *text, int x, int y, SDL_Color color);
 void ui_draw_text_centered(UI *ui, int scale, const char *text, int center_x, int y, SDL_Color color);
 void ui_draw_text_wrapped(UI *ui, int scale, const char *text, int x, int y, int wrap_w, SDL_Color color);
