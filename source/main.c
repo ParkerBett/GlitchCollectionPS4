@@ -12,6 +12,10 @@
 
 #ifdef __PS4__
 #include <orbis/Sysmodule.h>
+#include <stddef.h>
+
+extern int ps4_heap_init(void);
+extern void ps4_heap_get_stats(size_t *arena_size, size_t *in_use, size_t *peak, int *kind);
 #endif
 
 typedef enum {
@@ -518,6 +522,20 @@ static void render(App *app) {
 
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
+
+#ifdef __PS4__
+    /* Keep musl's anonymous mmap heap out of the small flexible-memory pool
+       that Piglet needs for its textures and render targets. */
+    if (!ps4_heap_init()) {
+        printf("[MEM] Could not reserve a dedicated PS4 heap arena.\n");
+        return 1;
+    }
+    size_t heap_size = 0, heap_used = 0, heap_peak = 0;
+    int heap_kind = 0;
+    ps4_heap_get_stats(&heap_size, &heap_used, &heap_peak, &heap_kind);
+    printf("[MEM] Dedicated heap: %zu MiB (%s).\n", heap_size >> 20,
+           heap_kind == 1 ? "system flexible memory" : "direct memory");
+#endif
 
     /*
      * Piglet owns the PS4 display and EGL window surface. Do not initialise
