@@ -26,6 +26,8 @@ IDIRS       := -I$(TOOLCHAIN)/include -I$(TOOLCHAIN)/include/SDL2 -I$(PROJDIR)/i
 LDIRS       := -L$(TOOLCHAIN)/lib -L$(PROJDIR)/library/lib -L$(PACBREW_LIBS)
 # FFmpeg (static) + SDL2. Order matters for static linking.
 # FFmpeg port was built with zlib/bzip2 enabled.
+AUTH_INFO   := 000000000000000000000000001C004000FF000000000080000000000000000000000000000000000000008000400040000000000000008000000000000000080040FFFF000000F000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+
 LIBS        := -lc -lkernel -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule \
                -lSceIme -lScePigletv2VSH -lScePrecompiledShaders \
                -lSDL2_image -lSDL2 \
@@ -84,7 +86,7 @@ $(INTDIR)/$(TARGET).elf: $(OBJS) $(EXTRA_OBJS)
 	$(LD) $(OBJS) $(EXTRA_OBJS) -o $@ $(LDFLAGS)
 
 $(OUTPUT_DIR)/eboot.bin: $(INTDIR)/$(TARGET).elf
-	$(CREATE_FSELF) -in=$< -out=$(INTDIR)/eboot.oelf --eboot=$(OUTPUT_DIR)/eboot.bin --paid 0x3800000000000011
+	$(CREATE_FSELF) -in=$< -out=$(INTDIR)/eboot.oelf --eboot=$(OUTPUT_DIR)/eboot.bin --paid 0x3800000000000035 --authinfo "$(AUTH_INFO)"
 
 eboot: dirs $(OUTPUT_DIR)/eboot.bin
 	@echo "Built: $(OUTPUT_DIR)/eboot.bin"
@@ -110,6 +112,9 @@ pkg: $(OUTPUT_DIR)/eboot.bin
 	@cp -r $(PROJDIR)/assets/* $(INTDIR)/pkg/assets/
 	@cp $(OUTPUT_DIR)/eboot.bin $(INTDIR)/pkg/eboot.bin
 	@if [ -f "$(PROJDIR)/sce_sys/param.sfo" ]; then cp "$(PROJDIR)/sce_sys/param.sfo" "$(INTDIR)/pkg/sce_sys/param.sfo"; else echo "ERROR: sce_sys/param.sfo missing. See Makefile comments."; exit 1; fi
+	$(PKG_TOOL) sfo_setentry $(INTDIR)/pkg/sce_sys/param.sfo CATEGORY --type Utf8 --maxsize 4 --value gde
+	$(PKG_TOOL) sfo_setentry $(INTDIR)/pkg/sce_sys/param.sfo FORMAT --type Utf8 --maxsize 4 --value obs
+	$(PKG_TOOL) sfo_setentry $(INTDIR)/pkg/sce_sys/param.sfo SYSTEM_VER --type Integer --maxsize 4 --value 1020
 	@if [ -f "$(PROJDIR)/sce_sys/icon0.png" ]; then cp "$(PROJDIR)/sce_sys/icon0.png" "$(INTDIR)/pkg/sce_sys/icon0.png"; fi
 	@if [ -f "$(PROJDIR)/sce_sys/pic0.png" ]; then cp "$(PROJDIR)/sce_sys/pic0.png" "$(INTDIR)/pkg/sce_sys/pic0.png"; fi
 	@if [ -d "$(PROJDIR)/sce_module" ]; then cp -r $(PROJDIR)/sce_module/* $(INTDIR)/pkg/sce_module/ 2>/dev/null || true; fi
