@@ -42,7 +42,7 @@ The modules must match. The precompiled shader table is a required runtime depen
 
 ## Memory and performance cautions
 
-Piglet configuration consumes PS4 graphics memory. The current configuration follows the official OpenOrbis Piglet sample's 250 MiB system, 512 MiB video, and 170 MiB flexible-memory settings. Revisit these allocations if the application later encounters memory pressure from FFmpeg/dav1d. A 1920x1080 RGBA video frame is approximately 8 MiB before any extra copies.
+Piglet configuration consumes PS4 graphics memory. The current configuration uses 128 MiB system shared, 512 MiB video shared, 236 MiB flexible memory, and 4 MiB command buffers. This follows the configuration reported as working on real PS4 hardware by the Ship of Harkinian PS4 port. The larger 250 MiB system-shared allocation in the OpenOrbis sample failed on this application's available direct-memory budget. Revisit these allocations if the application later encounters memory pressure from FFmpeg/dav1d. A 1920x1080 RGBA video frame is approximately 8 MiB before any extra copies.
 
 Use swap interval 0 initially. Piglet ports have reported problematic or excessive blocking with interval 1 on some firmware/configuration combinations. Frame pacing can be added separately once rendering is stable.
 
