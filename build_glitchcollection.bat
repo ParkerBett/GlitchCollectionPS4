@@ -22,6 +22,24 @@ if not exist "%MSYS_BIN%\mkdir.exe" (
     goto :failed
 )
 
+if not exist "%MSYS_BIN%\cp.exe" (
+    echo ERROR: MSYS2 cp.exe was not found:
+    echo   %MSYS_BIN%\cp.exe
+    goto :failed
+)
+
+if not exist "%MSYS_BIN%\rm.exe" (
+    echo ERROR: MSYS2 rm.exe was not found:
+    echo   %MSYS_BIN%\rm.exe
+    goto :failed
+)
+
+where powershell.exe >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: powershell.exe was not found in PATH.
+    goto :failed
+)
+
 if not exist "%OO_PS4_TOOLCHAIN%\link.x" (
     echo ERROR: OpenOrbis link.x was not found:
     echo   %OO_PS4_TOOLCHAIN%\link.x
