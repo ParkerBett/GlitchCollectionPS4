@@ -1,4 +1,5 @@
 #include "player.h"
+#include "gfx.h"
 
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
@@ -138,108 +139,50 @@ static void queue_audio_frame(Player *p, AVFrame *frame) {
 }
 
 static void present_video_frame(Player *p, AVFrame *frame) {
-    AVCodecContext *vdec = (AVCodecContext *)p->vdec;
-    static int logged = 0;
-    if (!vdec || !frame) return;
+    if (!frame || frame->width <= 0 || frame->height <= 0) return;
     p->decoded_video_frames++;
-
-    /* Recreate texture if frame size changes (or texture missing). */
     if (!p->texture || p->src_w != frame->width || p->src_h != frame->height) {
-        if (p->texture) {
-            SDL_DestroyTexture(p->texture);
-            p->texture = NULL;
-        }
-        /* ABGR8888 matches swscale AV_PIX_FMT_RGBA byte order on little-endian. */
-        p->texture = SDL_CreateTexture(p->renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING,
-                                       frame->width, frame->height);
-        if (!p->texture) {
-            p->texture = SDL_CreateTexture(p->renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-                                           frame->width, frame->height);
-        }
-        if (!p->texture) {
-            if (!logged) { printf("[PLAYER] SDL_CreateTexture(video) failed: %s\n", SDL_GetError()); logged = 1; }
-            snprintf(p->video_debug, sizeof(p->video_debug), "create tex fail: %s", SDL_GetError());
-            /* last resort: no persistent texture; will use surface upload path below */
-        } else {
-            p->src_w = frame->width;
-            p->src_h = frame->height;
-        }
+        if (p->texture) gfx_texture_destroy(p->texture);
+        p->texture = gfx_texture_create_streaming(p->renderer, frame->width, frame->height);
+        p->src_w = frame->width;
+        p->src_h = frame->height;
         if (p->sws) { sws_freeContext((struct SwsContext *)p->sws); p->sws = NULL; }
+        if (p->video_buf) { av_free(p->video_buf); p->video_buf = NULL; p->video_buf_size = 0; }
     }
-
+    if (!p->texture) {
+        snprintf(p->video_debug, sizeof(p->video_debug), "texture allocation failed");
+        return;
+    }
     if (!p->sws) {
         p->sws = sws_getContext(frame->width, frame->height, (enum AVPixelFormat)frame->format,
                                 frame->width, frame->height, AV_PIX_FMT_RGBA,
                                 SWS_BILINEAR, NULL, NULL, NULL);
         if (!p->sws) {
-            if (!logged) { printf("[PLAYER] sws_getContext failed\n"); logged = 1; }
+            snprintf(p->video_debug, sizeof(p->video_debug), "sws context allocation failed");
             return;
         }
     }
-
-    /* Primary path: lock + swscale directly into texture. */
-    if (p->texture) {
-        uint8_t *pixels = NULL;
-        int pitch = 0;
-        if (SDL_LockTexture(p->texture, NULL, (void **)&pixels, &pitch) == 0) {
-            uint8_t *dst[4] = { pixels, NULL, NULL, NULL };
-            int dst_lines[4] = { pitch, 0, 0, 0 };
-            sws_scale((struct SwsContext *)p->sws, (const uint8_t *const *)frame->data, frame->linesize,
-                      0, frame->height, dst, dst_lines);
-            SDL_UnlockTexture(p->texture);
-            p->has_frame = true;
-            p->src_w = frame->width;
-            p->src_h = frame->height;
-            snprintf(p->video_debug, sizeof(p->video_debug), "lock ok %dx%d fmt=%d", frame->width, frame->height, (int)frame->format);
+    int needed = av_image_get_buffer_size(AV_PIX_FMT_RGBA, frame->width, frame->height, 1);
+    if (needed <= 0) return;
+    if (needed > p->video_buf_size) {
+        uint8_t *nb = (uint8_t *)av_realloc(p->video_buf, (size_t)needed);
+        if (!nb) {
+            snprintf(p->video_debug, sizeof(p->video_debug), "video frame buffer allocation failed");
             return;
         }
-        if (!logged) { printf("[PLAYER] SDL_LockTexture failed (%s), trying UpdateTexture\n", SDL_GetError()); logged = 1; }
-
-        int bufsize = av_image_get_buffer_size(AV_PIX_FMT_RGBA, frame->width, frame->height, 1);
-        if (bufsize >= 0) {
-            uint8_t *rgb = (uint8_t *)av_malloc((size_t)bufsize);
-            if (rgb) {
-                uint8_t *dst[4] = { rgb, NULL, NULL, NULL };
-                int dst_lines[4] = { frame->width * 4, 0, 0, 0 };
-                sws_scale((struct SwsContext *)p->sws, (const uint8_t *const *)frame->data, frame->linesize,
-                          0, frame->height, dst, dst_lines);
-                if (SDL_UpdateTexture(p->texture, NULL, rgb, frame->width * 4) == 0) {
-                    p->has_frame = true;
-                    p->src_w = frame->width;
-                    p->src_h = frame->height;
-                    snprintf(p->video_debug, sizeof(p->video_debug), "update ok %dx%d fmt=%d", frame->width, frame->height, (int)frame->format);
-                    av_free(rgb);
-                    return;
-                }
-                printf("[PLAYER] SDL_UpdateTexture failed: %s\n", SDL_GetError());
-                snprintf(p->video_debug, sizeof(p->video_debug), "update fail: %s", SDL_GetError());
-                av_free(rgb);
-            }
-        }
+        p->video_buf = nb;
+        p->video_buf_size = needed;
     }
-
-    /* Last resort: convert to RGBA surface then create/replace texture from surface (slower, but compatible). */
-    {
-        SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(0, frame->width, frame->height, 32, SDL_PIXELFORMAT_RGBA32);
-        if (!surf) return;
-        uint8_t *dst[4] = { (uint8_t *)surf->pixels, NULL, NULL, NULL };
-        int dst_lines[4] = { surf->pitch, 0, 0, 0 };
-        sws_scale((struct SwsContext *)p->sws, (const uint8_t *const *)frame->data, frame->linesize,
-                  0, frame->height, dst, dst_lines);
-        SDL_Texture *nt = SDL_CreateTextureFromSurface(p->renderer, surf);
-        SDL_FreeSurface(surf);
-        if (!nt) {
-            if (!logged) { printf("[PLAYER] SDL_CreateTextureFromSurface failed: %s\n", SDL_GetError()); logged = 1; }
-            snprintf(p->video_debug, sizeof(p->video_debug), "tex fail: %s", SDL_GetError());
-            return;
-        }
-        if (p->texture) SDL_DestroyTexture(p->texture);
-        p->texture = nt;
-        p->has_frame = true;
-        p->src_w = frame->width;
-        p->src_h = frame->height;
-        snprintf(p->video_debug, sizeof(p->video_debug), "surface fallback ok");
+    uint8_t *dst[4] = { p->video_buf, NULL, NULL, NULL };
+    int dst_lines[4] = { frame->width * 4, 0, 0, 0 };
+    sws_scale((struct SwsContext *)p->sws, (const uint8_t *const *)frame->data, frame->linesize,
+              0, frame->height, dst, dst_lines);
+    if (!gfx_texture_update_rgba(p->texture, p->video_buf, frame->width * 4)) {
+        snprintf(p->video_debug, sizeof(p->video_debug), "GPU texture upload failed");
+        return;
     }
+    p->has_frame = true;
+    snprintf(p->video_debug, sizeof(p->video_debug), "uploaded %dx%d RGBA", frame->width, frame->height);
 }
 
 int player_open(Player *p, SDL_Renderer *renderer, const char *path) {
@@ -282,8 +225,7 @@ int player_open(Player *p, SDL_Renderer *renderer, const char *path) {
 
     /* Create texture up-front when dimensions are known; present_video_frame will recreate if needed. */
     if (vdec->width > 0 && vdec->height > 0) {
-        p->texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-                                       vdec->width, vdec->height);
+        p->texture = gfx_texture_create_streaming(renderer, vdec->width, vdec->height);
         if (!p->texture) {
             printf("[PLAYER] SDL_CreateTexture initial failed (%s); will retry on first frame\n", SDL_GetError());
         }
@@ -381,7 +323,8 @@ void player_close(Player *p) {
 
     close_audio(p);
 
-    if (p->texture) { SDL_DestroyTexture(p->texture); p->texture = NULL; }
+    if (p->texture) { gfx_texture_destroy(p->texture); p->texture = NULL; }
+    if (p->video_buf) { av_free(p->video_buf); p->video_buf = NULL; p->video_buf_size = 0; }
     if (p->sws) { sws_freeContext((struct SwsContext *)p->sws); p->sws = NULL; }
     if (p->swr) { SwrContext *s = (SwrContext *)p->swr; swr_free(&s); p->swr = NULL; }
 
@@ -575,5 +518,5 @@ void player_render(Player *p, SDL_Renderer *renderer, SDL_Rect dst) {
         out.x = dst.x + (dst.w - out.w) / 2;
     }
 
-    SDL_RenderCopy(renderer, p->texture, NULL, &out);
+    gfx_texture_draw(renderer, p->texture, out);
 }
