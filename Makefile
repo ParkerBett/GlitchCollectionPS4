@@ -34,7 +34,10 @@ LIBS        := -lc -lkernel -lSceUserService -lSceVideoOut -lSceAudioOut -lScePa
 
 CFLAGS      := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c \
                -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include \
-               $(IDIRS) -O2 -Wall -Wno-unused-command-line-argument -D__PS4__ -D__ORBIS__
+               $(IDIRS) -O2 -Wall -Wno-unused-command-line-argument -D__PS4__ -D__ORBIS__ \\
+               -DSDL_DISABLE_IMMINTRIN_H -DSDL_DISABLE_MMINTRIN_H \\
+               -DSDL_DISABLE_XMMINTRIN_H -DSDL_DISABLE_EMMINTRIN_H \\
+               -DSDL_DISABLE_PMMINTRIN_H
 
 # Link flags follow OpenOrbis samples (PIE + crt1.o; no crtlib.o).
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr $(LDIRS) $(LIBS) $(TOOLCHAIN)/lib/crt1.o
