@@ -532,7 +532,7 @@ int main(int argc, char *argv[]) {
                              SDL_INIT_TIMER;
 #endif
     if (SDL_Init(sdl_flags) != 0) {
-        printf("SDL_Init failed: %s\\n", SDL_GetError());
+        printf("SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
 
@@ -549,7 +549,7 @@ int main(int argc, char *argv[]) {
                                   SCREEN_W, SCREEN_H,
                                   SDL_WINDOW_SHOWN);
     if (!app.window) {
-        printf("SDL_CreateWindow failed: %s\\n", SDL_GetError());
+        printf("SDL_CreateWindow failed: %s\n", SDL_GetError());
         SDL_Quit();
         return 1;
     }
@@ -557,7 +557,7 @@ int main(int argc, char *argv[]) {
 
 #ifdef __PS4__
     if (!gfx_init(SCREEN_W, SCREEN_H)) {
-        printf("[GFX] Piglet renderer initialization failed. Check the console log and install the matching runtime modules.\\n");
+        printf("[GFX] Piglet renderer initialization failed. Check the console log and install the matching runtime modules.\n");
         gfx_shutdown();
         SDL_Quit();
         return 1;
