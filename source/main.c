@@ -519,12 +519,20 @@ static void render(App *app) {
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
+    /*
+     * Piglet owns the PS4 display and EGL window surface. Do not initialise
+     * SDL's video backend or create an SDL window on PS4.
+     */
 #ifdef __PS4__
-    /* SDL2/OpenOrbis handle audio/video init; no extra module loads required here. */
+    const Uint32 sdl_flags = SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER |
+                             SDL_INIT_EVENTS | SDL_INIT_TIMER;
+#else
+    const Uint32 sdl_flags = SDL_INIT_VIDEO | SDL_INIT_AUDIO |
+                             SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS |
+                             SDL_INIT_TIMER;
 #endif
-
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) {
-        printf("SDL_Init failed: %s\n", SDL_GetError());
+    if (SDL_Init(sdl_flags) != 0) {
+        printf("SDL_Init failed: %s\\n", SDL_GetError());
         return 1;
     }
 
@@ -535,21 +543,22 @@ int main(int argc, char *argv[]) {
     app.show_index = 0;
     app.episode_index = 0;
 
+#ifndef __PS4__
     app.window = SDL_CreateWindow(APP_TITLE,
                                   SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                   SCREEN_W, SCREEN_H,
                                   SDL_WINDOW_SHOWN);
     if (!app.window) {
-        printf("SDL_CreateWindow failed: %s\n", SDL_GetError());
+        printf("SDL_CreateWindow failed: %s\\n", SDL_GetError());
         SDL_Quit();
         return 1;
     }
+#endif
 
 #ifdef __PS4__
     if (!gfx_init(SCREEN_W, SCREEN_H)) {
-        printf("[GFX] Piglet renderer initialization failed. Check the console log and install the matching runtime modules.\n");
+        printf("[GFX] Piglet renderer initialization failed. Check the console log and install the matching runtime modules.\\n");
         gfx_shutdown();
-        SDL_DestroyWindow(app.window);
         SDL_Quit();
         return 1;
     }
