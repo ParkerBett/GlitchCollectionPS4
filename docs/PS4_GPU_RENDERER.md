@@ -42,7 +42,11 @@ The modules must match. The precompiled shader table is a required runtime depen
 
 ## Memory and performance cautions
 
-Piglet configuration consumes PS4 graphics memory. The current configuration uses 128 MiB system shared, 512 MiB video shared, 236 MiB flexible memory, and 4 MiB command buffers. This follows the configuration reported as working on real PS4 hardware by the Ship of Harkinian PS4 port. The larger 250 MiB system-shared allocation in the OpenOrbis sample failed on this application's available direct-memory budget. Revisit these allocations if the application later encounters memory pressure from FFmpeg/dav1d. A 1920x1080 RGBA video frame is approximately 8 MiB before any extra copies.
+Piglet configuration consumes PS4 graphics memory. The current configuration uses 128 MiB system shared, 512 MiB video shared, 236 MiB flexible memory, and 4 MiB command buffers. This follows the configuration reported as working on real PS4 hardware by the Ship of Harkinian PS4 port.
+
+**The heap must also be separated from Piglet's flexible-memory pool.** OpenOrbis musl obtains anonymous `mmap()` allocations from the application's small flexible-memory pool by default. Piglet uses that same pool for textures and render targets, so merely copying Piglet's configuration is not sufficient: `eglGetDisplay()` can still fail with "Out of memory". The PS4-only `source/ps4_heap.c` overrides anonymous read/write `mmap()` allocations and serves them from a dedicated 1 GiB system-flexible-memory arena, with a direct-memory fallback. It is initialized before SDL. This keeps ordinary C/FFmpeg allocations out of the flexible-memory pool Piglet needs. The arena strategy is based on the hardware notes and heap implementation used by the Ship of Harkinian PS4 port.
+
+The larger 250 MiB system-shared allocation in the OpenOrbis sample is not used. Revisit allocations if FFmpeg/dav1d later encounters memory pressure. A 1920x1080 RGBA video frame is approximately 8 MiB before extra copies.
 
 Use swap interval 0 initially. Piglet ports have reported problematic or excessive blocking with interval 1 on some firmware/configuration combinations. Frame pacing can be added separately once rendering is stable.
 
