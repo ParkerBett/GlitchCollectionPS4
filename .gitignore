@@ -4,3 +4,5 @@
 /build/
 /bin/
 *.patch
+*.pkg
+*.7z.*
